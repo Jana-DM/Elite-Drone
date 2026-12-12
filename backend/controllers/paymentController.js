@@ -72,10 +72,14 @@ exports.createOrder = async (req, res) => {
 exports.verifyPayment = async (req, res) => {
   try {
     const userId = req.user ? req.user.id : null;
-    const { order_id, transaction_id, payment_mode = 'UPI', booking_id } = req.body;
+    const { order_id, transaction_id, payment_mode = 'UPI', booking_id, screenshot } = req.body;
 
     if (!order_id) {
       return res.status(400).json({ success: false, message: 'Order ID is required for verification.' });
+    }
+
+    if (screenshot && (typeof screenshot !== 'string' || !screenshot.startsWith('data:image/'))) {
+      return res.status(400).json({ success: false, message: 'Invalid payment screenshot format.' });
     }
 
     const orderRes = await db.query('SELECT * FROM payments WHERE order_id = $1', [order_id]);
@@ -94,8 +98,15 @@ exports.verifyPayment = async (req, res) => {
       });
     }
 
-    const txnId = transaction_id || ('TXN-' + Date.now().toString().slice(-8));
+    const cleanTxnId = transaction_id ? String(transaction_id).trim() : '';
+    const txnId = cleanTxnId || (screenshot ? 'SCR-' : 'TXN-') + Date.now().toString().slice(-8);
     const targetBookingId = booking_id || order.booking_id;
+
+    const verificationMeta = {
+      verificationMethod: cleanTxnId && screenshot ? 'utr_and_screenshot' : screenshot ? 'screenshot' : 'utr',
+      hasScreenshot: Boolean(screenshot),
+      ...(screenshot ? { screenshot } : {}),
+    };
 
     let resolvedUserId = req.user ? req.user.id : order.user_id;
     if (!resolvedUserId && targetBookingId) {
@@ -112,10 +123,11 @@ exports.verifyPayment = async (req, res) => {
           transaction_id = $1, 
           payment_mode = $2, 
           user_id = COALESCE(user_id, $3),
+          metadata = COALESCE(metadata, '{}'::jsonb) || $4::jsonb,
           updated_at = NOW()
-      WHERE id = $4
+      WHERE id = $5
       RETURNING *
-    `, [txnId, payment_mode, resolvedUserId, order.id]);
+    `, [txnId, payment_mode, resolvedUserId, JSON.stringify(verificationMeta), order.id]);
 
     const updatedPayment = updateRes.rows[0];
 

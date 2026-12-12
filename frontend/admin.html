@@ -423,6 +423,36 @@
             </table>
           </div>
         </div>
+
+        <!-- Admin Payment Orders & Screenshot Verification -->
+        <div class="bookings-panel" style="margin-top: 2rem;">
+          <div class="panel-header">
+            <div>
+              <h3 style="font-size: 1.25rem; color: #fff;">UPI Payment Orders & Screenshots</h3>
+              <p style="font-size: 0.85rem; color: var(--text-muted);">Live transactions from PostgreSQL payments table</p>
+            </div>
+            <button class="btn btn-secondary btn-sm" onclick="loadAdminPayments()">Refresh Payments</button>
+          </div>
+
+          <div class="table-responsive">
+            <table class="dash-table">
+              <thead>
+                <tr>
+                  <th>Order ID</th>
+                  <th>Customer</th>
+                  <th>Amount</th>
+                  <th>Transaction / UTR ID</th>
+                  <th>Status</th>
+                  <th>Date</th>
+                  <th>Proof</th>
+                </tr>
+              </thead>
+              <tbody id="admin-payments-tbody">
+                <tr><td colspan="7" style="text-align: center; padding: 2rem;">Loading payment records...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
       </section>
 
       <!-- =========================================================================
@@ -514,6 +544,59 @@
                 <input type="number" id="setting-rush-permit" class="form-control" value="1499" style="font-weight: 700; font-size: 1.1rem; background: #0c1220;">
               </div>
             </div>
+          </div>
+        </div>
+
+        <!-- Commercial Services Manager (CRUD via /api/services) -->
+        <div class="bookings-panel" style="margin-bottom: 2rem;">
+          <div class="panel-header">
+            <div>
+              <h3 style="font-size: 1.25rem; color: #fff;">Commercial Services Manager</h3>
+              <p style="font-size: 0.85rem; color: var(--text-muted);">Create and manage active drone services shown on the public site</p>
+            </div>
+          </div>
+
+          <form id="add-service-form" onsubmit="createAdminService(event)" style="margin-bottom: 1.75rem;">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem;">
+              <div class="form-group">
+                <label class="form-label" for="svc-name">Service Name <span style="color: #ef4444;">*</span></label>
+                <input type="text" id="svc-name" class="form-control" placeholder="e.g. Industrial LiDAR Survey" required>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="svc-category">Category <span style="color: #ef4444;">*</span></label>
+                <input type="text" id="svc-category" class="form-control" placeholder="e.g. Commercial Mapping" required>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="svc-badge">Badge (Optional)</label>
+                <input type="text" id="svc-badge" class="form-control" placeholder="e.g. Popular / 4K Pro">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="svc-image">Image URL (Optional)</label>
+                <input type="text" id="svc-image" class="form-control" placeholder="https://...">
+              </div>
+            </div>
+            <div class="form-group" style="margin-top: 0.75rem;">
+              <label class="form-label" for="svc-desc">Short Description <span style="color: #ef4444;">*</span></label>
+              <input type="text" id="svc-desc" class="form-control" placeholder="Brief summary of the drone service" required>
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm" style="margin-top: 0.5rem;">+ Add Service</button>
+          </form>
+
+          <div class="table-responsive">
+            <table class="dash-table">
+              <thead>
+                <tr>
+                  <th>Service</th>
+                  <th>Category</th>
+                  <th>Badge</th>
+                  <th>Packages</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="admin-services-tbody">
+                <tr><td colspan="5" style="text-align: center; padding: 2rem;">Loading services...</td></tr>
+              </tbody>
+            </table>
           </div>
         </div>
 
@@ -984,6 +1067,7 @@
 
       if (tabId === 'tab-bookings') {
         loadAdminBookings();
+        loadAdminPayments();
         renderCalendar();
       }
       if (tabId === 'tab-customers') {
@@ -991,6 +1075,7 @@
         loadAdminReviews();
       }
       if (tabId === 'tab-services') {
+        loadAdminServices();
         loadAdminGallery();
         loadAdminSettings();
       }
@@ -1322,6 +1407,133 @@
         }
       } catch (err) {
         tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; padding: 2rem; color: var(--text-muted);">No audit trails recorded yet.</td></tr>';
+      }
+    }
+
+    // Load Admin Payments
+    let adminPaymentsCache = [];
+    async function loadAdminPayments() {
+      const tbody = document.getElementById('admin-payments-tbody');
+      if (!tbody) return;
+      try {
+        const res = await API.get('/api/payments/admin');
+        if (res.success && Array.isArray(res.payments)) {
+          adminPaymentsCache = res.payments;
+          if (res.payments.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; padding: 2rem; color: var(--text-muted);">No payment orders found.</td></tr>';
+            return;
+          }
+          tbody.innerHTML = res.payments.map(p => {
+            const badgeClass = p.status === 'SUCCESS' ? 'badge-primary' : (p.status === 'FAILED' ? 'badge-danger' : 'badge-gold');
+            const hasScreenshot = p.metadata && p.metadata.screenshot;
+            return `
+              <tr>
+                <td>
+                  <strong>${p.order_id}</strong>
+                  ${p.booking_reference ? `<div style="font-size: 0.75rem; color: var(--text-muted);">${p.booking_reference}</div>` : ''}
+                </td>
+                <td>${p.customer_name || p.customer_email || 'Guest'}</td>
+                <td><strong style="color: #38bdf8;">₹${Number(p.amount || 0).toLocaleString('en-IN')}</strong></td>
+                <td><code>${p.transaction_id || '—'}</code></td>
+                <td><span class="badge ${badgeClass}">${p.status}</span></td>
+                <td style="font-size: 0.8rem; color: var(--text-dim);">${new Date(p.created_at).toLocaleDateString('en-IN')}</td>
+                <td>
+                  ${hasScreenshot
+                    ? `<button class="btn btn-secondary btn-sm" style="padding: 0.25rem 0.65rem; font-size: 0.75rem;" onclick="viewPaymentScreenshot(${p.id})">View Pic</button>`
+                    : '<span style="color: var(--text-muted); font-size: 0.78rem;">—</span>'}
+                </td>
+              </tr>
+            `;
+          }).join('');
+        }
+      } catch (err) {
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; padding: 2rem; color: var(--text-muted);">Unable to load payments.</td></tr>';
+      }
+    }
+
+    function viewPaymentScreenshot(paymentId) {
+      const p = adminPaymentsCache.find(item => item.id === paymentId);
+      if (!p || !p.metadata || !p.metadata.screenshot) return;
+      const w = window.open('', '_blank', 'width=520,height=640');
+      if (w) {
+        w.document.write(`<title>Payment Proof - ${p.order_id}</title><body style="margin:0;background:#0f172a;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;font-family:sans-serif;padding:16px;"><h3>${p.order_id} (${p.transaction_id || 'Screenshot'})</h3><img src="${p.metadata.screenshot}" style="max-width:100%;border-radius:8px;border:1px solid #334155;"></body>`);
+      }
+    }
+
+    // Load & Manage Commercial Services
+    async function loadAdminServices() {
+      const tbody = document.getElementById('admin-services-tbody');
+      if (!tbody) return;
+      try {
+        const res = await API.get('/api/services');
+        if (res.success && Array.isArray(res.services)) {
+          if (res.services.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; padding: 2rem; color: var(--text-muted);">No active services found.</td></tr>';
+            return;
+          }
+          tbody.innerHTML = res.services.map(s => `
+            <tr>
+              <td>
+                <strong>${s.name}</strong>
+                <div style="font-size: 0.75rem; color: var(--text-muted);">${s.short_description || ''}</div>
+              </td>
+              <td>${s.category || 'Aerial'}</td>
+              <td>${s.badge ? `<span class="badge badge-gold">${s.badge}</span>` : '—'}</td>
+              <td>${Array.isArray(s.packages) ? s.packages.length : 0} tiers</td>
+              <td>
+                <button class="btn btn-secondary btn-sm" style="border-color: rgba(239,68,68,0.4); color: #f87171; padding: 0.25rem 0.65rem; font-size: 0.75rem;" onclick="deactivateAdminService(${s.id})">
+                  Deactivate
+                </button>
+              </td>
+            </tr>
+          `).join('');
+        }
+      } catch (err) {
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; padding: 2rem; color: var(--text-muted);">Unable to load services.</td></tr>';
+      }
+    }
+
+    async function createAdminService(event) {
+      event.preventDefault();
+      const name = document.getElementById('svc-name')?.value.trim();
+      const category = document.getElementById('svc-category')?.value.trim();
+      const badge = document.getElementById('svc-badge')?.value.trim();
+      const image_url = document.getElementById('svc-image')?.value.trim();
+      const short_description = document.getElementById('svc-desc')?.value.trim();
+
+      if (!name || !short_description) {
+        showToast('Service name and description are required.', 'error');
+        return;
+      }
+
+      try {
+        const res = await API.post('/api/services', {
+          name,
+          category,
+          badge: badge || null,
+          image_url: image_url || undefined,
+          short_description
+        });
+        if (res.success) {
+          showToast('Service created successfully!', 'success');
+          document.getElementById('add-service-form').reset();
+          await loadAdminServices();
+        }
+      } catch (err) {
+        showToast(err.message || 'Failed to create service.', 'error');
+      }
+    }
+
+    async function deactivateAdminService(id) {
+      if (!confirm('Deactivate this service from public catalog?')) return;
+      try {
+        const res = await API.delete(`/api/services/${id}`);
+        if (res.success) {
+          showToast('Service deactivated.', 'success');
+          await loadAdminServices();
+        }
+      } catch (err) {
+        showToast(err.message || 'Failed to deactivate service.', 'error');
       }
     }
   </script>

@@ -42,6 +42,21 @@ const amountBox = document.getElementById("amountBox");
 const calculationLoading = document.getElementById("calculationLoading");
 const paymentAmount = document.getElementById("paymentAmount");
 const onlinePaymentSection = document.getElementById("onlinePaymentSection");
+const paymentOrderIdEl = document.getElementById("paymentOrderId");
+const paymentUpiIdEl = document.getElementById("paymentUpiId");
+const upiTransactionIdInput = document.getElementById("upiTransactionId");
+const paymentScreenshotInput = document.getElementById("paymentScreenshotInput");
+const paymentScreenshotFileName = document.getElementById("paymentScreenshotFileName");
+const paymentScreenshotPreview = document.getElementById("paymentScreenshotPreview");
+const paymentScreenshotImg = document.getElementById("paymentScreenshotImg");
+const removePaymentScreenshotBtn = document.getElementById("removePaymentScreenshotBtn");
+const paymentNoticeBanner = document.getElementById("paymentNoticeBanner");
+const dismissPaymentNoticeBtn = document.getElementById("dismissPaymentNoticeBtn");
+const verifyPaymentBtn = document.getElementById("verifyPaymentBtn");
+const paymentVerifyStatus = document.getElementById("paymentVerifyStatus");
+let currentPaymentOrderId = null;
+let paymentScreenshotDataUrl = null;
+let isPaymentVerified = false;
 const offlinePaymentSection = document.getElementById("offlinePaymentSection");
 const paymentError = document.getElementById("paymentError");
 const paymentNetworkError = document.getElementById("paymentNetworkError");
@@ -291,6 +306,11 @@ if (startDateInput) {
         }
 
         calculateDays();
+
+        const selectedPayment = document.querySelector('input[name="paymentMethod"]:checked');
+        if (selectedPayment && selectedPayment.value === "online") {
+            createPaymentOrder();
+        }
         saveBookingData();
     });
 }
@@ -316,6 +336,11 @@ if (endDateInput) {
 
         clearError(errors.endDate);
         calculateDays();
+
+        const selectedPayment = document.querySelector('input[name="paymentMethod"]:checked');
+        if (selectedPayment && selectedPayment.value === "online") {
+            createPaymentOrder();
+        }
         saveBookingData();
     });
 }
@@ -647,6 +672,7 @@ paymentRadios.forEach(function (radio) {
             if (onlinePaymentSection) onlinePaymentSection.classList.remove("hidden");
             if (offlinePaymentSection) offlinePaymentSection.classList.add("hidden");
             if (paymentAmount && amountBox) paymentAmount.textContent = amountBox.textContent;
+            createPaymentOrder();
         }
 
         if (radio.value === "offline") {
@@ -657,6 +683,148 @@ paymentRadios.forEach(function (radio) {
         saveBookingData();
     });
 });
+async function createPaymentOrder() {
+    const days = getNumberOfBookingDays() || 1;
+    const totalAmount = days * RATE_PER_DAY;
+    try {
+        const res = await fetch("/api/payments/create-order", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "include",
+            body: JSON.stringify({ amount: totalAmount, payment_mode: "UPI" })
+        });
+        const data = await res.json();
+        if (data.success && data.order) {
+            currentPaymentOrderId = data.order.orderId;
+            if (paymentOrderIdEl) paymentOrderIdEl.textContent = data.order.orderId;
+            if (paymentUpiIdEl) paymentUpiIdEl.textContent = data.order.upiId;
+        }
+    } catch (err) {
+        console.error("Failed to create payment order:", err);
+    }
+}
+
+if (dismissPaymentNoticeBtn && paymentNoticeBanner) {
+    dismissPaymentNoticeBtn.addEventListener("click", function () {
+        paymentNoticeBanner.style.display = "none";
+    });
+}
+
+if (typeof window.showToast === "function") {
+    setTimeout(() => {
+        window.showToast("Note down your UPI Transaction ID or save a JPG/JPEG/PNG screenshot after paying.", "info");
+    }, 600);
+}
+
+if (paymentScreenshotInput) {
+    paymentScreenshotInput.addEventListener("change", function (event) {
+        const file = event.target.files && event.target.files[0];
+        if (!file) {
+            paymentScreenshotDataUrl = null;
+            if (paymentScreenshotFileName) paymentScreenshotFileName.textContent = "Tap to upload payment screenshot";
+            if (paymentScreenshotPreview) paymentScreenshotPreview.classList.add("hidden");
+            return;
+        }
+
+        const isAllowedImage = file.type === "image/jpeg" || file.type === "image/png" || /\.(jpe?g|png)$/i.test(file.name);
+        if (!isAllowedImage) {
+            if (paymentVerifyStatus) {
+                paymentVerifyStatus.style.color = "#ef4444";
+                paymentVerifyStatus.textContent = "Only JPG, JPEG, or PNG images are allowed.";
+            }
+            if (paymentScreenshotFileName) paymentScreenshotFileName.textContent = "Tap to upload payment screenshot";
+            paymentScreenshotInput.value = "";
+            return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+            if (paymentVerifyStatus) {
+                paymentVerifyStatus.style.color = "#ef4444";
+                paymentVerifyStatus.textContent = "Screenshot size must be 5 MB or less.";
+            }
+            if (paymentScreenshotFileName) paymentScreenshotFileName.textContent = "Tap to upload payment screenshot";
+            paymentScreenshotInput.value = "";
+            return;
+        }
+
+        const reader = new FileReader();
+        reader.onload = function (e) {
+            paymentScreenshotDataUrl = e.target.result;
+            if (paymentScreenshotFileName) paymentScreenshotFileName.textContent = file.name;
+            if (paymentScreenshotImg) paymentScreenshotImg.src = paymentScreenshotDataUrl;
+            if (paymentScreenshotPreview) paymentScreenshotPreview.classList.remove("hidden");
+            if (paymentVerifyStatus) paymentVerifyStatus.textContent = "";
+        };
+        reader.readAsDataURL(file);
+    });
+}
+
+if (removePaymentScreenshotBtn) {
+    removePaymentScreenshotBtn.addEventListener("click", function () {
+        paymentScreenshotDataUrl = null;
+        if (paymentScreenshotInput) paymentScreenshotInput.value = "";
+        if (paymentScreenshotFileName) paymentScreenshotFileName.textContent = "Tap to upload payment screenshot";
+        if (paymentScreenshotImg) paymentScreenshotImg.src = "";
+        if (paymentScreenshotPreview) paymentScreenshotPreview.classList.add("hidden");
+    });
+}
+
+if (verifyPaymentBtn) {
+    verifyPaymentBtn.addEventListener("click", async function () {
+        const txnId = upiTransactionIdInput ? upiTransactionIdInput.value.trim() : "";
+        if (!currentPaymentOrderId) {
+            if (paymentVerifyStatus) {
+                paymentVerifyStatus.style.color = "#ef4444";
+                paymentVerifyStatus.textContent = "Please wait for Order ID to generate.";
+            }
+            return;
+        }
+        if (!txnId && !paymentScreenshotDataUrl) {
+            if (paymentVerifyStatus) {
+                paymentVerifyStatus.style.color = "#ef4444";
+                paymentVerifyStatus.textContent = "Please enter your UPI Transaction / UTR ID or upload a payment screenshot.";
+            }
+            return;
+        }
+        verifyPaymentBtn.disabled = true;
+        verifyPaymentBtn.textContent = "Verifying...";
+        try {
+            const res = await fetch("/api/payments/verify", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                credentials: "include",
+                body: JSON.stringify({
+                    order_id: currentPaymentOrderId,
+                    transaction_id: txnId || undefined,
+                    screenshot: paymentScreenshotDataUrl || undefined,
+                    payment_mode: "UPI"
+                })
+            });
+            const data = await res.json();
+            if (data.success) {
+                isPaymentVerified = true;
+                const verifiedRef = data.payment?.transaction_id || txnId || currentPaymentOrderId;
+                if (paymentVerifyStatus) {
+                    paymentVerifyStatus.style.color = "#10b981";
+                    paymentVerifyStatus.textContent = `Payment Verified (SUCCESS) — Ref: ${verifiedRef}`;
+                }
+                completeBooking(`Paid (SUCCESS • ${verifiedRef})`);
+            } else {
+                if (paymentVerifyStatus) {
+                    paymentVerifyStatus.style.color = "#ef4444";
+                    paymentVerifyStatus.textContent = data.message || "Payment verification failed.";
+                }
+            }
+        } catch (err) {
+            if (paymentVerifyStatus) {
+                paymentVerifyStatus.style.color = "#ef4444";
+                paymentVerifyStatus.textContent = "Network error while verifying payment.";
+            }
+        } finally {
+            verifyPaymentBtn.disabled = false;
+            verifyPaymentBtn.textContent = "Verify & Confirm Payment";
+        }
+    });
+}
 
 /* ============================================================
    NETWORK CHECK
@@ -1129,6 +1297,10 @@ function loadBookingData() {
         }
 
         calculateDays();
+
+        if (data.paymentMethod === "online") {
+            createPaymentOrder();
+        }
     } catch (error) {
         console.warn("Unable to restore booking data draft:", error);
     }

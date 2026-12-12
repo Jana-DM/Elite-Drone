@@ -401,14 +401,14 @@
           <div class="table-responsive">
             <table class="dash-table">
               <thead>
-                <tr>
-                  <th>Booking Ref</th>
-                  <th>Shoot Service</th>
-                  <th>Amount</th>
-                  <th>Payment Mode</th>
-                  <th>Status</th>
-                  <th>Invoice Slip</th>
-                </tr>
+               <tr>
+  <th>Order / Booking Ref</th>
+  <th>Transaction / UTR ID</th>
+  <th>Amount</th>
+  <th>Mode & Date</th>
+  <th>Status</th>
+  <th>Invoice Slip</th>
+</tr>
               </thead>
               <tbody id="cust-payments-tbody">
                 <tr><td colspan="6" style="text-align: center; padding: 2rem;">Loading payment records...</td></tr>
@@ -738,10 +738,10 @@
   <!-- Scripts -->
   <script src="js/api.js"></script>
   <script src="js/auth.js"></script>
-  <script>
+   <script>
     let myBookings = [];
+    let myPayments = [];
     let currentModalBooking = null;
-
     document.addEventListener('DOMContentLoaded', async () => {
       // 1. Guard route: Customer authentication check
       const user = Auth.getUser();
@@ -776,6 +776,7 @@
 
       // Load initial customer bookings
       await loadUserBookings();
+      await loadUserPayments();
 
       // Modal close listener
       const modal = document.getElementById('booking-modal');
@@ -991,7 +992,7 @@
       });
 
       if (tabId === 'tab-bookings') renderTable('all');
-      if (tabId === 'tab-payments') renderPaymentsTable();
+      if (tabId === 'tab-payments') loadUserPayments();
       if (tabId === 'tab-services') loadCustomerReviews();
     }
 
@@ -1035,6 +1036,17 @@
       } catch (err) {
         console.error('Error loading bookings:', err);
       }
+          async function loadUserPayments() {
+      try {
+        const res = await API.get('/api/payments/my-payments');
+        if (res.success && Array.isArray(res.payments)) {
+          myPayments = res.payments;
+          renderPaymentsTable();
+        }
+      } catch (err) {
+        console.error('Error loading payments:', err);
+      }
+    }
     }
 
     function checkUpcomingBanner() {
@@ -1106,40 +1118,52 @@
       `).join('');
     }
 
-    function renderPaymentsTable() {
+        function renderPaymentsTable() {
       const tbody = document.getElementById('cust-payments-tbody');
-      if (myBookings.length === 0) {
+      if (!tbody) return;
+
+      if (myPayments.length === 0) {
         tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 2rem;">No payment records available.</td></tr>';
         return;
       }
 
-      tbody.innerHTML = myBookings.map(b => `
-        <tr>
-          <td><strong>${b.booking_reference}</strong></td>
-          <td>${b.service_name || 'Drone Shoot'}</td>
-          <td><strong style="color: #38bdf8;">₹${Number(b.total_amount || 1999).toLocaleString('en-IN')}</strong></td>
-          <td>${b.payment_mode || 'UPI'} (${b.payment_mode === 'UPI' ? 'hariharihari28163-3@okaxis' : 'Direct'})</td>
-          <td><span class="badge ${b.status === 'Cancelled' ? 'badge-danger' : 'badge-primary'}">${b.payment_status || (b.status === 'Cancelled' ? 'Refunded' : 'Paid / Verified ✓')}</span></td>
-          <td>
-            <button onclick="openReceiptSlip(${b.id})" class="btn btn-secondary btn-sm" style="padding: 0.25rem 0.65rem; font-size: 0.75rem;">
-              📄 Receipt Slip
-            </button>
-          </td>
-        </tr>
-      `).join('');
+      tbody.innerHTML = myPayments.map(p => {
+        const statusBadge = p.status === 'SUCCESS'
+          ? 'badge-primary'
+          : (p.status === 'FAILED' || p.status === 'REFUNDED' ? 'badge-danger' : 'badge-gold');
+        const dateStr = p.created_at ? new Date(p.created_at).toLocaleDateString('en-IN') : '—';
+
+        return `
+          <tr>
+            <td>
+              <strong>${p.order_id}</strong>
+              ${p.booking_reference ? `<div style="font-size: 0.75rem; color: var(--text-muted);">${p.booking_reference}</div>` : ''}
+            </td>
+            <td><code>${p.transaction_id || 'Pending'}</code></td>
+            <td><strong style="color: #38bdf8;">₹${Number(p.amount || 0).toLocaleString('en-IN')}</strong></td>
+            <td>${p.payment_mode || 'UPI'} <div style="font-size: 0.75rem; color: var(--text-muted);">${dateStr}</div></td>
+            <td><span class="badge ${statusBadge}">${p.status}</span></td>
+            <td>
+              <button onclick="openReceiptSlip(${p.id})" class="btn btn-secondary btn-sm" style="padding: 0.25rem 0.65rem; font-size: 0.75rem;">
+                📄 Receipt Slip
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
     }
 
     function openReceiptSlip(id) {
-      const b = myBookings.find(item => item.id === id);
-      if (!b) return;
+      const p = myPayments.find(item => item.id === id);
+      if (!p) return;
 
-      document.getElementById('rcpt-ref').textContent = b.booking_reference;
-      document.getElementById('rcpt-date').textContent = new Date(b.event_date).toLocaleDateString('en-IN');
-      document.getElementById('rcpt-client').textContent = b.customer_name;
-      document.getElementById('rcpt-service').textContent = b.service_name || 'Aerial Shoot';
-      document.getElementById('rcpt-loc').textContent = b.event_location || 'Designated Flight Zone';
-      document.getElementById('rcpt-mode').textContent = b.payment_mode || 'UPI Direct';
-      document.getElementById('rcpt-amount').textContent = '₹' + Number(b.total_amount || 1999).toLocaleString('en-IN');
+      document.getElementById('rcpt-ref').textContent = `${p.order_id}${p.transaction_id ? ' / ' + p.transaction_id : ''}`;
+      document.getElementById('rcpt-date').textContent = p.created_at ? new Date(p.created_at).toLocaleDateString('en-IN') : '—';
+      document.getElementById('rcpt-client').textContent = Auth.getUser()?.full_name || Auth.getUser()?.username || 'Valued Customer';
+      document.getElementById('rcpt-service').textContent = p.service_name || p.event_type || 'Commercial Aerial Shoot';
+      document.getElementById('rcpt-loc').textContent = p.booking_reference ? `Booking Ref: ${p.booking_reference}` : 'Online Payment';
+      document.getElementById('rcpt-mode').textContent = `${p.payment_mode || 'UPI'} (${p.status})`;
+      document.getElementById('rcpt-amount').textContent = '₹' + Number(p.amount || 0).toLocaleString('en-IN');
 
       document.getElementById('receipt-modal').classList.add('active');
     }
