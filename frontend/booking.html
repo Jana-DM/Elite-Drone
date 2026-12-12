@@ -548,6 +548,34 @@
             </div>
 
             <!-- =================================================
+                 MOBILE NUMBER (INDIA ONLY +91)
+            ================================================== -->
+
+            <div class="form-group">
+                <label for="bookingMobile">Enter Your Number (India +91) <span class="required-star">*</span></label>
+                <div style="display: flex; align-items: stretch; gap: 8px;">
+                    <span style="display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; border: 1px solid #cbd5e1; background: #f1f5f9; color: #0f172a; font-weight: 700; font-size: 0.92rem; white-space: nowrap; user-select: none;">🇮🇳 +91</span>
+                    <input
+                        type="tel"
+                        id="bookingMobile"
+                        name="bookingMobile"
+                        inputmode="numeric"
+                        maxlength="10"
+                        pattern="[6-9][0-9]{9}"
+                        placeholder="Enter 10-digit mobile number"
+                        autocomplete="tel-national"
+                        style="flex: 1;"
+                        required
+                    >
+                </div>
+
+                <div
+                    id="bookingMobileError"
+                    class="field-error"
+                ></div>
+            </div>
+
+            <!-- =================================================
                  EMAIL
             ================================================== -->
 

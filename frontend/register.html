@@ -656,6 +656,16 @@
           <input type="hidden" id="gender" value="">
         </div>
 
+        <!-- 2b. Mobile Number (India Only +91) -->
+        <div class="reg-form-group">
+          <label class="reg-form-label" for="mobile">Enter Your Number (India +91) <span class="required-asterisk">*</span></label>
+          <div style="display: flex; align-items: stretch; gap: 0.5rem;">
+            <span style="display: inline-flex; align-items: center; padding: 0 0.9rem; border-radius: 10px; border: 1.5px solid #e2e8f0; background: #f1f5f9; color: #0f172a; font-weight: 700; font-size: 0.92rem; white-space: nowrap; user-select: none;">🇮🇳 +91</span>
+            <input type="tel" id="mobile" class="reg-form-control" style="flex: 1;" placeholder="Enter 10-digit mobile number" maxlength="10" inputmode="numeric" pattern="[6-9][0-9]{9}" required autocomplete="tel-national">
+          </div>
+          <div class="field-hint" id="mobile-hint"></div>
+        </div>
+
         <!-- 3. Email -->
         <div class="reg-form-group">
           <label class="reg-form-label" for="email">Email <span class="required-asterisk">*</span></label>
@@ -831,7 +841,32 @@
       };
     }
 
+    const mobileInput = document.getElementById('mobile');
+    const mobileHint = document.getElementById('mobile-hint');
     const emailInput = document.getElementById('email');
+
+    function validateIndianMobile(val) {
+      const digits = String(val || '').trim();
+      if (!digits) return { ok: false, msg: 'Please enter your 10-digit Indian mobile number.' };
+      if (!/^\d+$/.test(digits)) return { ok: false, msg: 'Only digits (0-9) are allowed.' };
+      if (digits.length < 10) return { ok: false, msg: `Mobile number must be 10 digits (${digits.length}/10 entered).` };
+      if (digits.length > 10) return { ok: false, msg: 'Mobile number cannot be greater than 10 digits.' };
+      if (!/^[6-9]\d{9}$/.test(digits)) return { ok: false, msg: 'Enter a valid Indian mobile number starting with 6, 7, 8, or 9.' };
+      return { ok: true, msg: '✓ Valid Indian mobile number (+91)' };
+    }
+
+    if (mobileInput) {
+      mobileInput.addEventListener('input', () => {
+        const raw = mobileInput.value;
+        const cleaned = raw.replace(/\D/g, '').slice(0, 10);
+        if (raw !== cleaned) mobileInput.value = cleaned;
+        const check = validateIndianMobile(cleaned);
+        if (mobileHint) {
+          mobileHint.textContent = cleaned ? check.msg : '';
+          mobileHint.className = cleaned ? (check.ok ? 'field-hint is-success' : 'field-hint is-error') : 'field-hint';
+        }
+      });
+    }
     const confirmEmailInput = document.getElementById('confirm_email');
     const usernameInput = document.getElementById('username');
     const passwordInput = document.getElementById('password');
@@ -1303,6 +1338,16 @@
         };
       }
 
+      // 2b. Mobile Number (+91 India only, exact 10 digits)
+      const mobileCheck = validateIndianMobile(mobileInput ? mobileInput.value : '');
+      if (!mobileCheck.ok) {
+        return {
+          element: mobileInput,
+          focusElement: mobileInput,
+          message: mobileCheck.msg
+        };
+      }
+
       // 3. Email
       const emailVal = emailInput.value.trim();
       if (!emailVal || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailVal)) {
@@ -1412,6 +1457,8 @@
       const payload = {
         full_name: document.getElementById('full_name').value.trim(),
         gender: genderHidden.value,
+        country_code: '+91',
+        mobile: mobileInput ? mobileInput.value.trim() : '',
         email: emailInput.value.trim(),
         confirm_email: confirmEmailInput.value.trim(),
         username: usernameInput.value.trim(),

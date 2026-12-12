@@ -28,6 +28,8 @@ const startDateInput = document.getElementById("startDate");
 const endDateInput = document.getElementById("endDate");
 const daysInput = document.getElementById("numberOfDays");
 const addressInput = document.getElementById("address");
+const bookingMobileInput = document.getElementById("bookingMobile");
+const bookingMobileError = document.getElementById("bookingMobileError");
 const countryCode = null; // removed - using email OTP instead
 const emailInput = document.getElementById("email");
 const mobileInput = emailInput; // alias for backward compatibility
@@ -164,6 +166,36 @@ function clearError(element) {
     if (element) {
         element.textContent = "";
     }
+}
+
+function validateBookingIndianMobile(val) {
+    const digits = String(val || "").trim();
+    if (!digits) return { ok: false, msg: "Please enter your 10-digit Indian mobile number." };
+    if (!/^\d+$/.test(digits)) return { ok: false, msg: "Only digits (0-9) are allowed." };
+    if (digits.length < 10) return { ok: false, msg: `Mobile number must be 10 digits (${digits.length}/10 entered).` };
+    if (digits.length > 10) return { ok: false, msg: "Mobile number cannot be greater than 10 digits." };
+    if (!/^[6-9]\d{9}$/.test(digits)) return { ok: false, msg: "Enter a valid Indian mobile number starting with 6, 7, 8, or 9." };
+    return { ok: true, msg: "" };
+}
+
+if (bookingMobileInput) {
+    bookingMobileInput.addEventListener("input", function () {
+        const raw = bookingMobileInput.value;
+        const cleaned = raw.replace(/\D/g, "").slice(0, 10);
+        if (raw !== cleaned) bookingMobileInput.value = cleaned;
+
+        if (!cleaned) {
+            clearError(bookingMobileError);
+        } else {
+            const check = validateBookingIndianMobile(cleaned);
+            if (check.ok) {
+                clearError(bookingMobileError);
+            } else {
+                showError(bookingMobileError, check.msg);
+            }
+        }
+        saveBookingData();
+    });
 }
 
 /* ============================================================
@@ -1007,6 +1039,15 @@ function validateBookingForm() {
         valid = false;
     }
 
+    /* MOBILE NUMBER (+91 INDIA ONLY, EXACT 10 DIGITS) */
+    const bookingMobileCheck = validateBookingIndianMobile(bookingMobileInput ? bookingMobileInput.value : "");
+    if (!bookingMobileCheck.ok) {
+        showError(bookingMobileError, bookingMobileCheck.msg);
+        valid = false;
+    } else {
+        clearError(bookingMobileError);
+    }
+
     /* EMAIL */
     const emailVal = mobileInput ? mobileInput.value.trim() : "";
     if (!EMAIL_REGEX.test(emailVal)) {
@@ -1093,7 +1134,7 @@ function completeBooking(paymentStatus) {
         customerName: nameInput ? nameInput.value.trim() : (user.full_name || user.username || "Client"),
         username: user.username || "",
         email: ((mobileInput && mobileInput.value.trim()) || user.email || "client@elitedrone.com").toLowerCase(),
-        mobile: user.mobile || "",
+        mobile: (bookingMobileInput && bookingMobileInput.value.trim()) ? `+91${bookingMobileInput.value.trim()}` : (user.mobile || ""),
         service: selectedEvent,
         event: selectedEvent,
         numberOfDays: days,
@@ -1243,6 +1284,7 @@ function saveBookingData() {
         endDate: endDateInput ? endDateInput.value : "",
         numberOfDays: daysInput ? daysInput.value : "",
         address: addressInput ? addressInput.value : "",
+        bookingMobile: bookingMobileInput ? bookingMobileInput.value : "",
         email: mobileInput ? mobileInput.value : "",
         paymentMethod: selectedPayment ? selectedPayment.value : ""
     };
@@ -1277,6 +1319,9 @@ function loadBookingData() {
         }
         if (endDateInput && data.endDate) endDateInput.value = data.endDate;
         if (addressInput && data.address) addressInput.value = data.address;
+        if (bookingMobileInput && data.bookingMobile) {
+            bookingMobileInput.value = String(data.bookingMobile).replace(/\D/g, "").slice(-10);
+        }
         if (mobileInput && (data.email || data.mobile)) {
             mobileInput.value = data.email || data.mobile;
             if (otpDestDisplay) otpDestDisplay.textContent = mobileInput.value;
@@ -1322,6 +1367,9 @@ function loadWelcomeUser() {
     // Autofill user details if inputs are empty
     if (nameInput && !nameInput.value && displayName) {
         nameInput.value = displayName;
+    }
+    if (bookingMobileInput && !bookingMobileInput.value && user.mobile) {
+        bookingMobileInput.value = String(user.mobile).replace(/\D/g, "").slice(-10);
     }
     if (mobileInput && !mobileInput.value && (user.email || user.mobile)) {
         mobileInput.value = user.email || user.mobile || "";
