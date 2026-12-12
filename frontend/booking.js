@@ -159,12 +159,28 @@ if (endDateInput) endDateInput.min = todayString;
 function showError(element, message) {
     if (element) {
         element.textContent = message;
+        const group = element.closest(".form-group");
+        if (group) {
+            const ctrl = group.querySelector("input:not([type='hidden']), select, textarea");
+            if (ctrl) {
+                ctrl.style.borderColor = "#ef4444";
+                ctrl.style.boxShadow = "0 0 0 3px rgba(239, 68, 68, 0.15)";
+            }
+        }
     }
 }
 
 function clearError(element) {
     if (element) {
         element.textContent = "";
+        const group = element.closest(".form-group");
+        if (group) {
+            const ctrl = group.querySelector("input:not([type='hidden']), select, textarea");
+            if (ctrl) {
+                ctrl.style.borderColor = "";
+                ctrl.style.boxShadow = "";
+            }
+        }
     }
 }
 
@@ -1085,10 +1101,20 @@ if (bookingForm) {
 
         const valid = validateBookingForm();
         if (!valid) {
-            // Scroll to the first error
+            // Scroll to, highlight, and focus the first missing/invalid field
             const firstErr = document.querySelector('.field-error:not(:empty)');
             if (firstErr) {
-                firstErr.parentElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                const container = firstErr.closest('.form-group') || firstErr.parentElement;
+                if (container) {
+                    container.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    const focusEl = container.querySelector('input:not([type="hidden"]), select, textarea');
+                    if (focusEl && typeof focusEl.focus === 'function') {
+                        setTimeout(() => focusEl.focus(), 200);
+                    }
+                }
+                if (typeof window.showToast === 'function') {
+                    window.showToast(firstErr.textContent || 'Please fill in all required fields.', 'error');
+                }
             }
             return;
         }

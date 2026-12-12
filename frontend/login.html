@@ -754,6 +754,38 @@
       color: #ffffff;
       border-color: #0284c7;
     }
+
+    .reg-form-control.input-error {
+      border-color: #ef4444 !important;
+      box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.15) !important;
+    }
+
+    .fp-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+      padding: 1rem;
+    }
+
+    .fp-modal-backdrop.active {
+      display: flex;
+    }
+
+    .fp-modal-card {
+      background: #ffffff;
+      color: #0f172a;
+      width: 100%;
+      max-width: 440px;
+      border-radius: 16px;
+      padding: 1.75rem;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.35);
+      position: relative;
+    }
   </style>
 </head>
 
@@ -917,6 +949,49 @@
         <button type="button" id="btn-quick-fill-admin" class="btn-quick-fill" title="Autofill Administrator credentials">
           Quick Fill
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Forgot Password Modal -->
+  <div id="forgot-password-modal" class="fp-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="fp-modal-title">
+    <div class="fp-modal-card">
+      <button type="button" id="fp-close-btn" aria-label="Close modal" style="position: absolute; top: 14px; right: 16px; background: transparent; border: none; font-size: 1.5rem; color: #64748b; cursor: pointer; line-height: 1;">&times;</button>
+      <h2 id="fp-modal-title" style="margin: 0 0 0.35rem; font-size: 1.35rem; color: #0f172a;">Reset Password</h2>
+      <p style="margin: 0 0 1.15rem; font-size: 0.88rem; color: #64748b;">Recover your account using your registered Gmail / email address.</p>
+
+      <div id="fp-status" class="auth-alert" style="margin-bottom: 1rem; display: none;"></div>
+
+      <div class="reg-form-group" style="margin-bottom: 1rem;">
+        <label class="reg-form-label" for="fp-email">Registered Email <span class="required-asterisk">*</span></label>
+        <div style="display: flex; gap: 0.5rem;">
+          <input type="email" id="fp-email" class="reg-form-control" style="flex: 1;" placeholder="Enter your registered Gmail" autocomplete="email">
+          <button type="button" id="fp-send-btn" class="btn-reg-main" style="width: auto; padding: 0 1rem; font-size: 0.82rem; white-space: nowrap;">Send OTP</button>
+        </div>
+      </div>
+
+      <div id="fp-step-2" style="display: none; border-top: 1px solid #e2e8f0; padding-top: 1rem; margin-top: 0.5rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.85rem; font-size: 0.82rem;">
+          <span id="fp-expiry-timer" style="color: #0284c7; font-weight: 600;">OTP expires in 15:00</span>
+          <button type="button" id="fp-resend-btn" style="background: transparent; border: none; color: #0284c7; font-weight: 700; cursor: pointer; padding: 0; text-decoration: underline;" disabled>Resend OTP</button>
+        </div>
+
+        <div class="reg-form-group" style="margin-bottom: 0.9rem;">
+          <label class="reg-form-label" for="fp-otp">4-Digit Email OTP <span class="required-asterisk">*</span></label>
+          <input type="text" id="fp-otp" class="reg-form-control" maxlength="4" inputmode="numeric" placeholder="Enter 4-digit OTP">
+        </div>
+
+        <div class="reg-form-group" style="margin-bottom: 0.9rem;">
+          <label class="reg-form-label" for="fp-new-password">New Password <span class="required-asterisk">*</span></label>
+          <input type="password" id="fp-new-password" class="reg-form-control" placeholder="Min 8 chars, A-Z, a-z, 0-9, symbol">
+        </div>
+
+        <div class="reg-form-group" style="margin-bottom: 1.1rem;">
+          <label class="reg-form-label" for="fp-confirm-password">Confirm New Password <span class="required-asterisk">*</span></label>
+          <input type="password" id="fp-confirm-password" class="reg-form-control" placeholder="Re-enter new password">
+        </div>
+
+        <button type="button" id="fp-reset-btn" class="btn-reg-main">VERIFY OTP &amp; RESET PASSWORD</button>
       </div>
     </div>
   </div>
@@ -1127,63 +1202,223 @@
         });
       }
 
-      // Real Forgot Password Interactive Flow
-      document.getElementById('forgot-password-link').addEventListener('click', async (e) => {
-        e.preventDefault();
-        const currentId = document.getElementById('login_identifier').value.trim();
-        const email = prompt('Enter your registered email address to receive a 4-digit password reset code:', currentId.includes('@') ? currentId : '');
-        if (!email || !email.includes('@')) {
-          if (email !== null) showToast('Please enter a valid email address.', 'error');
+      // Real Forgot Password Interactive Modal Flow (with Resend OTP & Expiry Countdown)
+      const fpModal = document.getElementById('forgot-password-modal');
+      const fpCloseBtn = document.getElementById('fp-close-btn');
+      const fpEmailInput = document.getElementById('fp-email');
+      const fpSendBtn = document.getElementById('fp-send-btn');
+      const fpStep2 = document.getElementById('fp-step-2');
+      const fpExpiryTimerEl = document.getElementById('fp-expiry-timer');
+      const fpResendBtn = document.getElementById('fp-resend-btn');
+      const fpOtpInput = document.getElementById('fp-otp');
+      const fpNewPwdInput = document.getElementById('fp-new-password');
+      const fpConfirmPwdInput = document.getElementById('fp-confirm-password');
+      const fpResetBtn = document.getElementById('fp-reset-btn');
+      const fpStatus = document.getElementById('fp-status');
+
+      let fpExpiryInterval = null;
+      let fpResendInterval = null;
+
+      function setFpStatus(message, type = 'info') {
+        if (!fpStatus) return;
+        fpStatus.className = `auth-alert auth-alert-${type}`;
+        fpStatus.textContent = message;
+        fpStatus.style.display = 'block';
+      }
+
+      function clearFpErrorBorders() {
+        [fpEmailInput, fpOtpInput, fpNewPwdInput, fpConfirmPwdInput].forEach(el => {
+          if (el) el.classList.remove('input-error');
+        });
+      }
+
+      function startFpTimers(expiresInSeconds = 900, resendCooldownSeconds = 60) {
+        clearInterval(fpExpiryInterval);
+        clearInterval(fpResendInterval);
+
+        let expRem = expiresInSeconds;
+        const formatMmSs = (sec) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+        if (fpExpiryTimerEl) {
+          fpExpiryTimerEl.style.color = '#0284c7';
+          fpExpiryTimerEl.textContent = `OTP expires in ${formatMmSs(expRem)}`;
+        }
+        fpExpiryInterval = setInterval(() => {
+          expRem--;
+          if (expRem > 0) {
+            if (fpExpiryTimerEl) fpExpiryTimerEl.textContent = `OTP expires in ${formatMmSs(expRem)}`;
+          } else {
+            clearInterval(fpExpiryInterval);
+            if (fpExpiryTimerEl) {
+              fpExpiryTimerEl.style.color = '#ef4444';
+              fpExpiryTimerEl.textContent = 'OTP expired! Please click Resend OTP.';
+            }
+            setFpStatus('Your password reset OTP has expired. Please click Resend OTP to get a new code.', 'error');
+          }
+        }, 1000);
+
+        let resRem = resendCooldownSeconds;
+        if (fpResendBtn) {
+          fpResendBtn.disabled = true;
+          fpResendBtn.style.opacity = '0.55';
+          fpResendBtn.textContent = `Resend in ${resRem}s`;
+        }
+        fpResendInterval = setInterval(() => {
+          resRem--;
+          if (resRem > 0) {
+            if (fpResendBtn) fpResendBtn.textContent = `Resend in ${resRem}s`;
+          } else {
+            clearInterval(fpResendInterval);
+            if (fpResendBtn) {
+              fpResendBtn.disabled = false;
+              fpResendBtn.style.opacity = '1';
+              fpResendBtn.textContent = 'Resend OTP';
+            }
+          }
+        }, 1000);
+      }
+
+      async function dispatchForgotPasswordOtp() {
+        clearFpErrorBorders();
+        const email = fpEmailInput ? fpEmailInput.value.trim() : '';
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          if (fpEmailInput) {
+            fpEmailInput.classList.add('input-error');
+            fpEmailInput.focus();
+          }
+          setFpStatus('Please enter a valid registered email address.', 'error');
           return;
         }
 
-        showToast('Dispatching password reset code to your email...', 'info');
+        if (fpSendBtn) {
+          fpSendBtn.disabled = true;
+          fpSendBtn.textContent = 'Sending...';
+        }
+        if (fpResendBtn) fpResendBtn.disabled = true;
+
         try {
           const res = await API.post('/api/auth/forgot-password', { email });
-          showToast(res.message || 'Reset code dispatched to email!', 'success');
+          setFpStatus(res.message || 'Reset OTP sent to your email!', 'success');
+          if (fpStep2) fpStep2.style.display = 'block';
+          startFpTimers(res.expiresInSeconds || 900, res.resendCooldownSeconds || 60);
+          if (fpOtpInput) fpOtpInput.focus();
+        } catch (err) {
+          setFpStatus(err.message || 'Failed to dispatch reset OTP.', 'error');
+          if (fpResendBtn) fpResendBtn.disabled = false;
+        } finally {
+          if (fpSendBtn) {
+            fpSendBtn.disabled = false;
+            fpSendBtn.textContent = 'Send OTP';
+          }
+        }
+      }
 
-          const otpCode = prompt(`Enter the 4-digit reset code sent to ${email}:`);
-          if (!otpCode) return;
+      document.getElementById('forgot-password-link').addEventListener('click', (e) => {
+        e.preventDefault();
+        clearFpErrorBorders();
+        if (fpStatus) fpStatus.style.display = 'none';
+        const currentId = document.getElementById('login_identifier').value.trim();
+        if (fpEmailInput && currentId.includes('@')) fpEmailInput.value = currentId;
+        if (fpModal) fpModal.classList.add('active');
+        setTimeout(() => fpEmailInput && fpEmailInput.focus(), 100);
+      });
 
-          const newPassword = prompt('Enter your new secure password (min 8 chars, uppercase, lowercase, number, special char):');
-          if (!newPassword) return;
+      if (fpCloseBtn && fpModal) {
+        fpCloseBtn.addEventListener('click', () => {
+          fpModal.classList.remove('active');
+          clearInterval(fpExpiryInterval);
+          clearInterval(fpResendInterval);
+        });
+      }
 
-          const confirmPassword = prompt('Confirm your new password:');
+      if (fpSendBtn) fpSendBtn.addEventListener('click', dispatchForgotPasswordOtp);
+      if (fpResendBtn) fpResendBtn.addEventListener('click', dispatchForgotPasswordOtp);
+
+      if (fpResetBtn) {
+        fpResetBtn.addEventListener('click', async () => {
+          clearFpErrorBorders();
+          const email = fpEmailInput ? fpEmailInput.value.trim() : '';
+          const otpCode = fpOtpInput ? fpOtpInput.value.trim() : '';
+          const newPassword = fpNewPwdInput ? fpNewPwdInput.value : '';
+          const confirmPassword = fpConfirmPwdInput ? fpConfirmPwdInput.value : '';
+
+          if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            if (fpEmailInput) { fpEmailInput.classList.add('input-error'); fpEmailInput.focus(); }
+            setFpStatus('Please enter your registered email address.', 'error');
+            return;
+          }
+          if (!/^\d{4}$/.test(otpCode)) {
+            if (fpOtpInput) { fpOtpInput.classList.add('input-error'); fpOtpInput.focus(); }
+            setFpStatus('Please enter the 4-digit OTP sent to your email.', 'error');
+            return;
+          }
+          if (!newPassword) {
+            if (fpNewPwdInput) { fpNewPwdInput.classList.add('input-error'); fpNewPwdInput.focus(); }
+            setFpStatus('Please enter a new password.', 'error');
+            return;
+          }
           if (newPassword !== confirmPassword) {
-            showToast('Passwords do not match.', 'error');
+            if (fpConfirmPwdInput) { fpConfirmPwdInput.classList.add('input-error'); fpConfirmPwdInput.focus(); }
+            setFpStatus('New password and confirm password do not match.', 'error');
             return;
           }
 
-          const resetRes = await API.post('/api/auth/reset-password', {
-            email,
-            otp_code: otpCode.trim(),
-            new_password: newPassword,
-            confirm_password: confirmPassword,
-          });
-
-          showToast(resetRes.message || 'Password reset successfully! Please sign in.', 'success');
-          document.getElementById('login_identifier').value = email;
-          document.getElementById('password').value = newPassword;
-        } catch (err) {
-          showToast(err.message || 'Password reset failed. Please check the code and try again.', 'error');
-        }
-      });
+          fpResetBtn.disabled = true;
+          fpResetBtn.textContent = 'Resetting...';
+          try {
+            const resetRes = await API.post('/api/auth/reset-password', {
+              email,
+              otp_code: otpCode,
+              new_password: newPassword,
+              confirm_password: confirmPassword,
+            });
+            clearInterval(fpExpiryInterval);
+            clearInterval(fpResendInterval);
+            showToast(resetRes.message || 'Password reset successfully! Please sign in.', 'success');
+            document.getElementById('login_identifier').value = email;
+            document.getElementById('password').value = newPassword;
+            if (fpModal) fpModal.classList.remove('active');
+          } catch (err) {
+            setFpStatus(err.message || 'Invalid or expired password reset code.', 'error');
+            if (fpOtpInput) { fpOtpInput.classList.add('input-error'); fpOtpInput.focus(); }
+          } finally {
+            fpResetBtn.disabled = false;
+            fpResetBtn.textContent = 'VERIFY OTP & RESET PASSWORD';
+          }
+        });
+      }
 
       // Form submission
       const loginForm = document.getElementById('login-form');
       const submitBtn = document.getElementById('btn-login-submit');
 
+      const loginIdentifierInput = document.getElementById('login_identifier');
+      [loginIdentifierInput, pwdInput].forEach(el => {
+        if (el) el.addEventListener('input', () => el.classList.remove('input-error'));
+      });
+
       loginForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         alertBox.style.display = 'none';
+        [loginIdentifierInput, pwdInput].forEach(el => el && el.classList.remove('input-error'));
 
-        const identifierVal = document.getElementById('login_identifier').value.trim();
+        const identifierVal = loginIdentifierInput.value.trim();
         const pwdVal = pwdInput.value;
 
         if (!identifierVal || !pwdVal) {
+          const missingEl = !identifierVal ? loginIdentifierInput : pwdInput;
+          const missingMsg = !identifierVal
+            ? 'Please enter your Email Address or Username.'
+            : 'Please enter your Password.';
+          if (!identifierVal && loginIdentifierInput) loginIdentifierInput.classList.add('input-error');
+          if (!pwdVal && pwdInput) pwdInput.classList.add('input-error');
+
           alertBox.className = 'auth-alert auth-alert-error';
-          alertBox.textContent = 'Please enter both your username/email and password.';
+          alertBox.textContent = missingMsg;
           alertBox.style.display = 'block';
+          if (missingEl) {
+            missingEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            setTimeout(() => missingEl.focus(), 150);
+          }
           return;
         }
 

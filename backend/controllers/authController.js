@@ -572,6 +572,8 @@ exports.forgotPassword = async (req, res) => {
       success: true,
       message: 'If an account exists with this email, a 4-digit password reset code has been dispatched.',
       email: cleanEmail,
+      expiresInSeconds: 900,
+      resendCooldownSeconds: 60,
     });
   } catch (err) {
     console.error('Error during forgotPassword:', err);
@@ -632,6 +634,20 @@ exports.resetPassword = async (req, res) => {
     }
 
     if (!isValid) {
+      const expiredCheck = await db.query(`
+        SELECT id FROM password_reset_tokens
+        WHERE email = $1 AND is_used = FALSE AND expires_at <= NOW()
+        ORDER BY created_at DESC LIMIT 1
+      `, [cleanEmail]);
+
+      if (expiredCheck.rows.length > 0 && tokenRes.rows.length === 0) {
+        return res.status(400).json({
+          success: false,
+          expired: true,
+          message: 'Your password reset OTP has expired. Please click Resend OTP to request a new code.',
+        });
+      }
+
       return res.status(400).json({ success: false, message: 'Invalid or expired password reset code.' });
     }
 
