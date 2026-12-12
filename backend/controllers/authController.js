@@ -96,14 +96,13 @@ exports.register = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Password and Confirm Password do not match.' });
     }
 
-    // E. Verify OTP binding:
-    // Check that the OTP destination (either the email or mobile) has an approved is_verified=TRUE record within last 30 minutes
-    const targetDest = (otp_destination_type === 'mobile' && cleanMobile) ? cleanMobile : cleanEmail;
+    // E. Verify Email OTP binding:
+    // Check that the customer's email has an approved is_verified=TRUE record within last 30 minutes
     const verifiedOtp = await db.query(
       `SELECT id FROM otp_verifications 
        WHERE destination = $1 AND is_verified = TRUE AND created_at > (NOW() - INTERVAL '30 minutes')
        ORDER BY created_at DESC LIMIT 1`,
-      [targetDest]
+      [cleanEmail]
     );
 
     if (verifiedOtp.rows.length === 0) {
@@ -143,8 +142,8 @@ exports.register = async (req, res) => {
       [full_name.trim(), gender, cleanEmail, country_code, cleanMobile, cleanUser, passwordHash, avatar_url || null]
     );
 
-    // Clean up OTP records for this destination
-    await db.query('DELETE FROM otp_verifications WHERE destination = $1', [targetDest]);
+    // Clean up OTP records for this email destination
+    await db.query('DELETE FROM otp_verifications WHERE destination = $1', [cleanEmail]);
 
     // Note: Do not automatically log the user in; redirect them to Login page as specified
     return res.status(201).json({

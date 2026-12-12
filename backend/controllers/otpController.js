@@ -1,62 +1,43 @@
 const bcrypt = require('bcrypt');
 const db = require('../config/db');
-const { sendEmailOtp, sendSmsOtp } = require('../config/mailer');
+const { sendEmailOtp } = require('../config/mailer');
 
-// Send OTP Endpoint
+// Send Email OTP Endpoint
 exports.sendOtp = async (req, res) => {
   try {
-    const { destinationType, destination, purpose = 'registration' } = req.body;
+    const { destinationType = 'email', destination, purpose = 'registration' } = req.body;
 
-    if (!destinationType || !destination) {
+    if (!destination) {
       return res.status(400).json({
         success: false,
-        message: 'Destination type (email or mobile) and destination are required.',
+        message: 'Email destination is required.',
       });
     }
 
-    const type = destinationType.toLowerCase();
+    const type = String(destinationType).toLowerCase();
+    if (type !== 'email') {
+      return res.status(400).json({
+        success: false,
+        message: 'Only email OTP verification is supported.',
+      });
+    }
+
     const dest = destination.trim().toLowerCase();
 
-    // 1. Validation based on destination type
-    if (type === 'email') {
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(dest)) {
-        return res.status(400).json({ success: false, message: 'Invalid email address format.' });
-      }
+    // 1. Validate email format and registration uniqueness
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(dest)) {
+      return res.status(400).json({ success: false, message: 'Invalid email address format.' });
+    }
 
-      // Check if email already registered
-      if (purpose === 'registration') {
-        const userExists = await db.query('SELECT id FROM users WHERE email = $1', [dest]);
-        if (userExists.rows.length > 0) {
-          return res.status(400).json({
-            success: false,
-            message: 'This email address is already registered. Please login instead.',
-          });
-        }
-      }
-    } else if (type === 'mobile') {
-      // Indian mobile number validation (10 digits starting with 6, 7, 8, or 9)
-      const cleanMobile = dest.replace(/\D/g, '').slice(-10);
-      const mobileRegex = /^[6-9]\d{9}$/;
-      if (!mobileRegex.test(cleanMobile)) {
+    if (purpose === 'registration') {
+      const userExists = await db.query('SELECT id FROM users WHERE email = $1', [dest]);
+      if (userExists.rows.length > 0) {
         return res.status(400).json({
           success: false,
-          message: 'Invalid mobile number. Please enter a valid 10-digit Indian mobile number.',
+          message: 'This email address is already registered. Please login instead.',
         });
       }
-
-      // Check if mobile already registered
-      if (purpose === 'registration') {
-        const userExists = await db.query('SELECT id FROM users WHERE mobile = $1', [cleanMobile]);
-        if (userExists.rows.length > 0) {
-          return res.status(400).json({
-            success: false,
-            message: 'This mobile number is already registered. Please login instead.',
-          });
-        }
-      }
-    } else {
-      return res.status(400).json({ success: false, message: 'Invalid destination type.' });
     }
 
     // 2. Rate limiting check per destination (max 4 per 10 mins)
@@ -92,26 +73,17 @@ exports.sendOtp = async (req, res) => {
       [type, dest, otpHash, purpose, expiresAt]
     );
 
-    // 5. Send via Mailer or SMS
-    let deliveryInfo = {};
-    if (type === 'email') {
-      deliveryInfo = await sendEmailOtp({
-        to: dest,
-        otpCode: rawOtp,
-        purpose: purpose === 'registration' ? 'Account Registration' : 'Password Reset',
-      });
-    } else {
-      deliveryInfo = await sendSmsOtp({
-        mobile: dest,
-        otpCode: rawOtp,
-        purpose: purpose === 'registration' ? 'Account Registration' : 'Password Reset',
-      });
-    }
+    // 5. Send via Email
+    const deliveryInfo = await sendEmailOtp({
+      to: dest,
+      otpCode: rawOtp,
+      purpose: purpose === 'registration' ? 'Account Registration' : 'Password Reset',
+    });
 
     return res.json({
       success: true,
-      message: `OTP sent successfully to your ${type}. Code expires in 10 minutes.`,
-      destinationType: type,
+      message: 'OTP sent successfully to your email. Code expires in 10 minutes.',
+      destinationType: 'email',
       destination: dest,
       method: deliveryInfo.method,
       note: deliveryInfo.note || null,
@@ -123,15 +95,22 @@ exports.sendOtp = async (req, res) => {
   }
 };
 
-// Verify OTP Endpoint
+// Verify Email OTP Endpoint
 exports.verifyOtp = async (req, res) => {
   try {
-    const { destinationType, destination, otpCode, purpose = 'registration' } = req.body;
+    const { destinationType = 'email', destination, otpCode, purpose = 'registration' } = req.body;
 
-    if (!destinationType || !destination || !otpCode) {
+    if (!destination || !otpCode) {
       return res.status(400).json({
         success: false,
-        message: 'Destination type, destination, and 4-digit OTP code are required.',
+        message: 'Email destination and 4-digit OTP code are required.',
+      });
+    }
+
+    if (String(destinationType).toLowerCase() !== 'email') {
+      return res.status(400).json({
+        success: false,
+        message: 'Only email OTP verification is supported.',
       });
     }
 

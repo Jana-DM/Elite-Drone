@@ -83,27 +83,7 @@ async function sendEmailOtp({ to, otpCode, purpose = 'Verification' }) {
   return { success: true, method: 'console_fallback' };
 }
 
-async function sendSmsOtp({ mobile, otpCode, purpose = 'Verification' }) {
-  // Mobile OTP integration notice:
-  // For production SMS delivery, configure Twilio, MSG91, or Fast2SMS in .env:
-  // TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER
-  console.log('====================================================');
-  console.log(`📱 [MOBILE OTP DISPATCH]`);
-  console.log(`🎯 Mobile:    +91 ${mobile}`);
-  console.log(`🔑 OTP Code:  >>> ${otpCode} <<<`);
-  console.log(`ℹ️ Provider:  ${process.env.SMS_PROVIDER || 'console_fallback'}`);
-  console.log(`📝 Notice:    To enable live SMS delivery, connect an external SMS gateway (Twilio / MSG91) in .env`);
-  console.log('====================================================');
-
-  return { 
-    success: true, 
-    method: 'console_fallback', 
-    note: 'Mobile OTP logged to system console. For live cellular carrier delivery, connect Twilio/MSG91 in .env.' 
-  };
-}
-
 module.exports = {
   transporter,
   sendEmailOtp,
-  sendSmsOtp,
 };

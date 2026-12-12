@@ -4,7 +4,7 @@ const cors = require('cors');
 const cookieParser = require('cookie-parser');
 const rateLimit = require('express-rate-limit');
 const bcrypt = require('bcrypt');
-const { sendSmsOtp, sendEmailOtp } = require('./config/mailer');
+const { sendEmailOtp } = require('./config/mailer');
 const { protect } = require('./middleware/authMiddleware');
 require('dotenv').config();
 
@@ -121,17 +121,20 @@ const bookingOtpLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-// 1. Send Booking Email/Mobile OTP
+// 1. Send Booking Email OTP
 app.post('/send-otp', bookingOtpLimiter, async (req, res) => {
   try {
-    const { contact, method } = req.body;
+    const { contact } = req.body;
     if (!contact) {
-      return res.status(400).json({ success: false, message: 'Contact is required' });
+      return res.status(400).json({ success: false, message: 'Email address is required' });
     }
 
     const cleanContact = String(contact).trim().toLowerCase();
-    const isEmail = cleanContact.includes('@') || method === 'email';
-    const destType = isEmail ? 'email' : 'mobile';
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(cleanContact)) {
+      return res.status(400).json({ success: false, message: 'Please enter a valid email address' });
+    }
+    const destType = 'email';
 
     // Rate limit per destination in DB (max 4 per 10 mins)
     try {
@@ -174,24 +177,16 @@ app.post('/send-otp', bookingOtpLimiter, async (req, res) => {
       console.warn('Booking OTP DB store note:', dbErr.message);
     }
 
-    // Dispatch Email / SMS
-    if (isEmail) {
-      await sendEmailOtp({
-        to: cleanContact,
-        otpCode: rawOtp,
-        purpose: 'Elite Drone Booking Email Verification'
-      });
-    } else {
-      await sendSmsOtp({
-        mobile: cleanContact,
-        otpCode: rawOtp,
-        purpose: 'Elite Drone Booking Mobile Verification'
-      });
-    }
+    // Dispatch Email OTP
+    await sendEmailOtp({
+      to: cleanContact,
+      otpCode: rawOtp,
+      purpose: 'Elite Drone Booking Email Verification'
+    });
 
     return res.json({
       success: true,
-      message: isEmail ? 'OTP sent successfully to your email address.' : 'OTP sent successfully to your mobile number.',
+      message: 'OTP sent successfully to your email address.',
       countdownSeconds: 90,
     });
   } catch (err) {

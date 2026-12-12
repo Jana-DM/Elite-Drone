@@ -724,8 +724,18 @@
                         <strong id="paymentAmount">
                             ₹0
                         </strong>
-
                     </div>
+                    <!-- ORDER & UPI INFO -->
+<div class="payment-order-info" style="margin: 12px 0; padding: 12px; border-radius: 8px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); font-size: 0.9rem;">
+    <div style="display: flex; justify-content: space-between; margin-bottom: 6px;">
+        <span>Order ID:</span>
+        <strong id="paymentOrderId">—</strong>
+    </div>
+    <div style="display: flex; justify-content: space-between;">
+        <span>UPI ID:</span>
+        <strong id="paymentUpiId">—</strong>
+    </div>
+</div>
 
                     <!-- QR CODE -->
 
@@ -851,6 +861,27 @@
                         id="paymentNetworkError"
                         class="payment-network-error"
                     ></div>
+
+                    <!-- PAYMENT VERIFICATION -->
+                    <div class="payment-verify-box" style="margin-top: 14px; padding: 12px; border-radius: 8px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.12);">
+                        <label for="upiTransactionId" style="display: block; margin-bottom: 6px; font-size: 0.9rem;">
+                            UPI Transaction / UTR Reference ID
+                        </label>
+                        <input
+                            type="text"
+                            id="upiTransactionId"
+                            placeholder="Enter UPI Transaction / UTR ID"
+                            style="width: 100%; padding: 10px 12px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.2); margin-bottom: 10px;"
+                        >
+                        <button
+                            type="button"
+                            id="verifyPaymentBtn"
+                            class="main-payment-btn"
+                        >
+                            Verify & Confirm Payment
+                        </button>
+                        <p id="paymentVerifyStatus" style="margin-top: 8px; font-size: 0.85rem;"></p>
+                    </div>
 
                     <button
                         type="button"
