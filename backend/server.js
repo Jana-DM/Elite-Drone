@@ -1,10 +1,11 @@
+const crypto = require('crypto');
 const express = require('express');
 const path = require('path');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
 const rateLimit = require('express-rate-limit');
 const bcrypt = require('bcrypt');
-const { sendEmailOtp } = require('./config/mailer');
+const { sendEmailOtp, sendBookingPdfEmail } = require('./config/mailer');
 const { protect } = require('./middleware/authMiddleware');
 require('dotenv').config();
 
@@ -153,8 +154,8 @@ app.post('/send-otp', bookingOtpLimiter, async (req, res) => {
       // Continue with IP rate limiter if DB check fails
     }
 
-    // 4-digit OTP for booking form
-    const rawOtp = Math.floor(1000 + Math.random() * 9000).toString();
+    // Cryptographically random 4-digit OTP for booking form
+    const rawOtp = crypto.randomInt(1000, 10000).toString();
     const otpHash = await bcrypt.hash(rawOtp, 10);
     const expiresAt = Date.now() + 10 * 60 * 1000; // 10 minutes
 
@@ -355,6 +356,39 @@ app.post('/api/booking/notify', protect, async (req, res) => {
       INSERT INTO notifications (user_id, title, message, type, action_url)
       VALUES ($1, 'Booking Request Received', $2, 'info', '/dashboard.html')
     `, [userId, `Your flight booking ${bookingRef} for ${serviceName} on ${eventDate} is pending review.`]);
+
+    // Dispatch Booking PDF via Gmail SMTP to Admin & Customer (100% free, non-blocking)
+    if (booking.pdfBase64) {
+      let adminEmail = process.env.SMTP_USER || process.env.FROM_EMAIL || 'elitedrones.collab@gmail.com';
+      try {
+        const emailSetting = await db.query("SELECT value FROM settings WHERE key = 'emergency_email'");
+        if (emailSetting.rows.length > 0 && emailSetting.rows[0].value && !emailSetting.rows[0].value.includes('elitedrone.com')) {
+          adminEmail = emailSetting.rows[0].value;
+        }
+      } catch (e) {}
+
+      const recipients = Array.from(new Set([adminEmail, email].filter(Boolean)));
+      const pdfPayload = {
+        bookingReference: bookingRef,
+        bookingId: booking.bookingId || bookingRef,
+        customerName,
+        mobile,
+        email,
+        serviceName,
+        amount,
+        paymentStatus,
+      };
+      Promise.allSettled(
+        recipients.map(recipient =>
+          sendBookingPdfEmail({
+            to: recipient,
+            booking: pdfPayload,
+            pdfBase64: booking.pdfBase64,
+            filename: `EliteDrone-Booking-${booking.bookingId || bookingRef}.pdf`,
+          })
+        )
+      ).catch(() => null);
+    }
 
     return res.status(201).json({
       success: true,

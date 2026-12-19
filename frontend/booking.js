@@ -10,6 +10,7 @@
 
 const OWNER_UPI_ID = "hariharihari28163-3@okaxis";
 const OWNER_NAME = "Elite Drone Service";
+const ADMIN_WHATSAPP_NUMBER = "919384163713";
 const RATE_PER_DAY = 1999;
 const OTP_DURATION = 90;
 
@@ -38,8 +39,10 @@ const verifiedLabel = document.getElementById("verified-destination-label");
 const otpInput = document.getElementById("otp");
 const sendOtpBtn = document.getElementById("sendOtpBtn");
 const verifyOtpBtn = document.getElementById("verifyOtpBtn");
+const cancelOtpBtn = document.getElementById("cancelOtpBtn");
 const otpTimer = document.getElementById("otpTimer");
 const otpSuccess = document.getElementById("otpSuccess");
+const otpFailed = document.getElementById("otpFailed");
 const amountBox = document.getElementById("amountBox");
 const calculationLoading = document.getElementById("calculationLoading");
 const paymentAmount = document.getElementById("paymentAmount");
@@ -487,6 +490,9 @@ if (mobileInput) {
             otpSuccess.classList.remove("show");
             otpSuccess.style.display = "none";
         }
+        if (otpFailed) {
+            otpFailed.style.display = "none";
+        }
 
         if (verifyOtpBtn) {
             verifyOtpBtn.disabled = true;
@@ -527,6 +533,9 @@ if (sendOtpBtn) {
         if (otpSuccess) {
             otpSuccess.classList.remove("show");
             otpSuccess.style.display = "none";
+        }
+        if (otpFailed) {
+            otpFailed.style.display = "none";
         }
 
         sendOtpBtn.disabled = true;
@@ -588,6 +597,7 @@ function startOtpCountdown(seconds) {
     clearInterval(otpTimerInterval);
     otpRemaining = seconds;
     sendOtpBtn.disabled = true;
+    if (cancelOtpBtn) cancelOtpBtn.style.display = "block";
 
     function updateCountdown() {
         if (otpRemaining > 0) {
@@ -636,6 +646,38 @@ if (otpInput) {
     });
 }
 
+if (cancelOtpBtn) {
+    cancelOtpBtn.addEventListener("click", function () {
+        clearInterval(otpTimerInterval);
+        otpRemaining = 0;
+        otpVerified = false;
+        if (otpInput) otpInput.value = "";
+        if (verifyOtpBtn) {
+            verifyOtpBtn.disabled = true;
+            verifyOtpBtn.textContent = "VERIFY OTP";
+        }
+        if (sendOtpBtn) {
+            sendOtpBtn.disabled = false;
+            sendOtpBtn.textContent = "SEND OTP";
+        }
+        if (otpSuccess) {
+            otpSuccess.classList.remove("show");
+            otpSuccess.style.display = "none";
+        }
+        if (otpFailed) otpFailed.style.display = "none";
+        cancelOtpBtn.style.display = "none";
+        clearError(errors.otp);
+        if (otpTimer) {
+            otpTimer.textContent = "OTP cancelled. You can edit your email and click SEND OTP again.";
+            otpTimer.style.color = "#64748b";
+        }
+        if (typeof window.showToast === "function") {
+            window.showToast("OTP verification cancelled.", "info");
+        }
+        if (emailInput) emailInput.focus();
+    });
+}
+
 /* ============================================================
    OTP VERIFY (MATCHING REGISTER PAGE)
 ============================================================ */
@@ -680,11 +722,15 @@ if (verifyOtpBtn) {
             clearError(errors.otp);
 
             if (otpSuccess) {
+                otpSuccess.textContent = "✓ Verification complete";
                 otpSuccess.style.display = "flex";
                 otpSuccess.classList.add("show");
             }
-            if (verifiedLabel) {
-                verifiedLabel.textContent = `${email} (EMAIL)`;
+            if (otpFailed) {
+                otpFailed.style.display = "none";
+            }
+            if (cancelOtpBtn) {
+                cancelOtpBtn.style.display = "none";
             }
 
             verifyOtpBtn.textContent = "VERIFIED ✓";
@@ -696,6 +742,14 @@ if (verifyOtpBtn) {
         } catch (error) {
             console.error("VERIFY OTP ERROR:", error);
             otpVerified = false;
+            if (otpSuccess) {
+                otpSuccess.classList.remove("show");
+                otpSuccess.style.display = "none";
+            }
+            if (otpFailed) {
+                otpFailed.textContent = "✗ Wrong verification";
+                otpFailed.style.display = "block";
+            }
             showError(errors.otp, error.message || "Please enter your valid OTP");
             if (errors.otp) errors.otp.style.color = "var(--error)";
 
@@ -1138,7 +1192,7 @@ if (bookingForm) {
    COMPLETE BOOKING
 ============================================================ */
 
-function completeBooking(paymentStatus) {
+async function completeBooking(paymentStatus) {
     const days = getNumberOfBookingDays() || 1;
     const user = getAuthenticatedUser() || {};
     const totalAmount = days * RATE_PER_DAY;
@@ -1188,12 +1242,22 @@ function completeBooking(paymentStatus) {
         localStorage.setItem("eliteDroneBookings", JSON.stringify(bookings));
         localStorage.setItem("eliteDroneBooking", JSON.stringify(bookingData));
 
-        // Dispatch background notification to backend API
+        // Generate & auto-download Booking PDF + send PDF attachment via backend Gmail SMTP
+        const pdfBase64 = await generateBookingPdf(bookingData, { download: true });
+        if (pdfBase64) {
+            bookingData.pdfBase64 = pdfBase64;
+        }
+
+        // Dispatch background notification + PDF email to backend API
         sendOwnerNotification(bookingData);
+
+        // Open Admin WhatsApp with full booking details
+        const waUrl = buildAdminWhatsAppUrl(bookingData);
+        window.open(waUrl, "_blank", "noopener");
 
         // Clear draft and show success card
         localStorage.removeItem("eliteDroneBookingForm");
-        showBookingSuccess(bookingData);
+        showBookingSuccess(bookingData, waUrl);
 
     } catch (error) {
         console.error("Elite Drone booking save failed:", error);
@@ -1227,7 +1291,172 @@ function createUniqueBookingId() {
     return id;
 }
 
-function showBookingSuccess(booking) {
+function loadLogoDataUrl(src) {
+    return new Promise((resolve) => {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = function () {
+            try {
+                const canvas = document.createElement("canvas");
+                canvas.width = img.naturalWidth || 120;
+                canvas.height = img.naturalHeight || 120;
+                const ctx = canvas.getContext("2d");
+                ctx.drawImage(img, 0, 0);
+                resolve(canvas.toDataURL("image/png"));
+            } catch (e) {
+                resolve(null);
+            }
+        };
+        img.onerror = function () { resolve(null); };
+        img.src = src;
+    });
+}
+
+async function generateBookingPdf(booking, { download = true } = {}) {
+    try {
+        if (!window.jspdf || !window.jspdf.jsPDF) {
+            console.warn("jsPDF library not loaded; skipping PDF download.");
+            return null;
+        }
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF({ unit: "pt", format: "a4" });
+        const pageW = 595;
+
+        // Soft page background matching website card theme
+        doc.setFillColor(241, 245, 249);
+        doc.rect(0, 0, pageW, 842, "F");
+
+        // Header banner (Deep Navy + Sky Blue accent bar)
+        doc.setFillColor(7, 20, 38);
+        doc.rect(0, 0, pageW, 98, "F");
+        doc.setFillColor(2, 132, 199);
+        doc.rect(0, 98, pageW, 4, "F");
+
+        // Embed Elite Drone Logo
+        const logoData = await loadLogoDataUrl("images/logo.png");
+        if (logoData) {
+            doc.setFillColor(255, 255, 255);
+            doc.roundedRect(36, 20, 56, 56, 10, 10, "F");
+            doc.addImage(logoData, "PNG", 40, 24, 48, 48);
+        }
+
+        const titleX = logoData ? 108 : 40;
+        doc.setTextColor(255, 255, 255);
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(20);
+        doc.text("ELITE DRONE SERVICE", titleX, 46);
+        doc.setTextColor(125, 211, 252);
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(10.5);
+        doc.text("Official Aerial Shoot Booking Confirmation", titleX, 66);
+
+        // Status Pill on top-right
+        doc.setFillColor(2, 132, 199);
+        doc.roundedRect(435, 34, 120, 28, 14, 14, "F");
+        doc.setTextColor(255, 255, 255);
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(9.5);
+        doc.text(String(booking.bookingStatus || "Pending").toUpperCase(), 495, 52, { align: "center" });
+
+        // Main White Card Container
+        doc.setFillColor(255, 255, 255);
+        doc.setDrawColor(203, 213, 225);
+        doc.roundedRect(32, 122, pageW - 64, 575, 12, 12, "FD");
+
+        // Card Section Title
+        doc.setTextColor(7, 20, 38);
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(13);
+        doc.text("BOOKING SUMMARY", 52, 152);
+        doc.setDrawColor(226, 232, 240);
+        doc.line(52, 162, pageW - 52, 162);
+
+        const rows = [
+            ["Booking ID", booking.bookingId],
+            ["Booking Status", booking.bookingStatus || "Pending"],
+            ["Customer Name", booking.customerName || "Client"],
+            ["Mobile Number", booking.mobile || "Not provided"],
+            ["Email Address", booking.email || "Not provided"],
+            ["Gender / Age", `${booking.gender || "-"} / ${booking.age || "-"}`],
+            ["Service / Event", booking.service || "Aerial Shoot"],
+            ["Shoot Dates", `${booking.startDate} to ${booking.endDate} (${booking.numberOfDays} Days)`],
+            ["Event Address", booking.address || booking.location || "-"],
+            ["Estimated Amount", `Rs. ${Number(booking.totalAmount || 0).toLocaleString("en-IN")}`],
+            ["Payment Status", booking.paymentStatus || "Pending"],
+            ["Booked At", new Date(booking.createdAt || Date.now()).toLocaleString("en-IN")]
+        ];
+
+        let y = 186;
+        rows.forEach(([label, val], idx) => {
+            const wrapped = doc.splitTextToSize(String(val), 315);
+            const rowH = Math.max(28, wrapped.length * 15 + 12);
+
+            if (idx % 2 === 0) {
+                doc.setFillColor(248, 250, 252);
+                doc.roundedRect(48, y - 14, pageW - 96, rowH, 4, 4, "F");
+            }
+
+            doc.setFont("helvetica", "bold");
+            doc.setFontSize(10.5);
+            doc.setTextColor(71, 85, 105);
+            doc.text(`${label}`, 58, y + 3);
+
+            doc.setFont("helvetica", label === "Estimated Amount" || label === "Booking ID" ? "bold" : "normal");
+            if (label === "Estimated Amount") {
+                doc.setTextColor(2, 132, 199);
+            } else {
+                doc.setTextColor(15, 23, 42);
+            }
+            doc.text(wrapped, 205, y + 3);
+            y += rowH + 4;
+        });
+
+        // Branded Footer Box: Stay Connected with Elite Drone
+        doc.setFillColor(7, 20, 38);
+        doc.roundedRect(32, 718, pageW - 64, 92, 12, 12, "F");
+        doc.setTextColor(125, 211, 252);
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(13);
+        doc.text("Stay Connected with Elite Drone", pageW / 2, 748, { align: "center" });
+
+        doc.setTextColor(226, 232, 240);
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(9.5);
+        doc.text("WhatsApp Support: +91 9384163713  |  Email: support@elitedrone.com", pageW / 2, 770, { align: "center" });
+        doc.setTextColor(148, 163, 184);
+        doc.setFontSize(8.5);
+        doc.text("DGCA Compliant Commercial Aerial Cinematography • Please share this PDF on WhatsApp", pageW / 2, 790, { align: "center" });
+
+        const pdfDataUri = doc.output("datauristring");
+        if (download) {
+            doc.save(`EliteDrone-Booking-${booking.bookingId}.pdf`);
+        }
+        return pdfDataUri;
+    } catch (err) {
+        console.error("Failed to generate booking PDF:", err);
+        return null;
+    }
+}
+
+function buildAdminWhatsAppUrl(booking) {
+    const lines = [
+        "*NEW DRONE BOOKING - ELITE DRONE SERVICE*",
+        `Booking ID: ${booking.bookingId}`,
+        `Customer: ${booking.customerName}`,
+        `Mobile: ${booking.mobile || "N/A"}`,
+        `Email: ${booking.email}`,
+        `Service / Event: ${booking.service}`,
+        `Dates: ${booking.startDate} to ${booking.endDate} (${booking.numberOfDays} Days)`,
+        `Amount: Rs. ${Number(booking.totalAmount || 0).toLocaleString("en-IN")}`,
+        `Payment: ${booking.paymentStatus}`,
+        `Address: ${booking.address || booking.location}`,
+        "",
+        `Please find my attached Booking PDF: EliteDrone-Booking-${booking.bookingId}.pdf`
+    ];
+    return `https://wa.me/${ADMIN_WHATSAPP_NUMBER}?text=${encodeURIComponent(lines.join("\n"))}`;
+}
+
+function showBookingSuccess(booking, waUrl) {
     const details = document.getElementById("bookingSuccessDetails");
     const flyer = document.getElementById("bookingNotificationFlyer");
     const button = document.getElementById("bookNowBtn");
@@ -1247,6 +1476,21 @@ function showBookingSuccess(booking) {
         <div class="success-detail-row"><span>Payment</span><strong>${escapeBookingHtml(booking.paymentStatus || "—")}</strong></div>
         <div class="success-detail-row"><span>Status</span><strong class="success-confirmed">✓ ${escapeBookingHtml(displayStatus)}</strong></div>
     `;
+
+    const actionsBox = document.getElementById("bookingSuccessActions");
+    if (actionsBox) {
+        const whatsappHref = waUrl || buildAdminWhatsAppUrl(booking);
+        actionsBox.innerHTML = `
+            <button type="button" id="downloadBookingPdfBtn" class="btn-otp-action" style="width: auto; padding: 10px 16px; font-size: 0.85rem;">
+                Download Booking PDF
+            </button>
+            <a href="${whatsappHref}" target="_blank" rel="noopener" class="btn-otp-action" style="width: auto; padding: 10px 16px; font-size: 0.85rem; background: #16a34a; color: #fff; border-color: #16a34a; text-decoration: none;">
+                Send to Admin WhatsApp
+            </a>
+        `;
+        const pdfBtn = document.getElementById("downloadBookingPdfBtn");
+        if (pdfBtn) pdfBtn.addEventListener("click", () => generateBookingPdf(booking));
+    }
 
     // Hide the form fields and show the success card
     Array.from(bookingForm.children).forEach(child => {
@@ -1271,7 +1515,7 @@ function showBookingSuccess(booking) {
             startedAt: Date.now()
         }));
         window.location.replace("index.html");
-    }, 4000);
+    }, 12000);
 }
 
 function formatBookingDate(value) {

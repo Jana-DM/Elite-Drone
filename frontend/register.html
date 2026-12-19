@@ -700,6 +700,7 @@
             <input type="text" id="username" class="reg-form-control has-icon" placeholder="Choose a unique username" minlength="3" maxlength="30" required autocomplete="username">
           </div>
           <div class="field-hint" id="username-hint"></div>
+          <div id="username-suggestions" style="display: none; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.45rem;"></div>
         </div>
 
         <!-- 6. Password -->
@@ -759,12 +760,19 @@
             VERIFY OTP
           </button>
 
+          <button type="button" id="btn-cancel-otp" class="btn-otp-action" style="display: none; margin-top: 0.6rem; border: 1.5px solid #fca5a5; color: #dc2626; background: #fef2f2;">
+            CANCEL OTP
+          </button>
+
           <!-- Status Message -->
           <div id="otp-status-message" style="margin-top: 0.75rem; font-size: 0.85rem; font-weight: 600; text-align: center;"></div>
 
-          <!-- Verified Badge -->
-          <div class="otp-verified-badge" id="otp-verified-badge">
-            ✓ Security Verification Completed for <span id="verified-destination-label"></span>
+          <!-- Verification Result Box (Green on success, Red on wrong verification) -->
+          <div class="otp-verified-badge" id="otp-verified-badge" style="justify-content: center;">
+            ✓ Verification complete
+          </div>
+          <div id="otp-failed-badge" style="display: none; margin-top: 0.75rem; padding: 0.75rem 1rem; border-radius: 10px; background: #fef2f2; border: 1.5px solid #fca5a5; color: #dc2626; font-size: 0.88rem; font-weight: 700; text-align: center;">
+            ✗ Wrong verification
           </div>
         </div>
 
@@ -877,6 +885,7 @@
     const submitBtn = document.getElementById('btn-register-submit');
     const statusMsg = document.getElementById('otp-status-message');
     const verifiedBadge = document.getElementById('otp-verified-badge');
+    const failedBadge = document.getElementById('otp-failed-badge');
     const verifiedLabel = document.getElementById('verified-destination-label');
     const genderHidden = document.getElementById('gender');
 
@@ -1000,6 +1009,7 @@
       if (destEl) {
         destEl.textContent = emailInput.value.trim() || 'Enter your email above';
       }
+      checkConfirmEmailMatch();
     });
 
     // Show / Hide Password Visibility Toggle
@@ -1020,43 +1030,77 @@
       });
     });
 
-    // 1. Username Availability Check (Debounced)
+    // 1. Instagram-Style Username Availability Check (Debounced + Auto-Format + Suggestions)
     let usernameTimeout = null;
+    const usernameSuggestionsEl = document.getElementById('username-suggestions');
+    const IG_USERNAME_REGEX = /^(?!.*\.\.)(?!^\.)(?!.*\.$)[a-z0-9._]{3,30}$/;
+
+    function renderUsernameSuggestions(list) {
+      if (!usernameSuggestionsEl) return;
+      if (!Array.isArray(list) || list.length === 0) {
+        usernameSuggestionsEl.style.display = 'none';
+        usernameSuggestionsEl.innerHTML = '';
+        return;
+      }
+      usernameSuggestionsEl.style.display = 'flex';
+      usernameSuggestionsEl.innerHTML = `<span style="font-size: 0.75rem; color: #64748b; align-self: center;">Try:</span>` +
+        list.map(s => `<button type="button" class="ig-suggest-btn" data-username="${s}" style="padding: 0.2rem 0.6rem; border-radius: 999px; border: 1px solid #bae6fd; background: #f0f9ff; color: #0284c7; font-size: 0.76rem; font-weight: 600; cursor: pointer;">@${s}</button>`).join('');
+      usernameSuggestionsEl.querySelectorAll('.ig-suggest-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          usernameInput.value = btn.getAttribute('data-username');
+          usernameInput.dispatchEvent(new Event('input'));
+        });
+      });
+    }
+
     usernameInput.addEventListener('input', () => {
       clearTimeout(usernameTimeout);
       const hint = document.getElementById('username-hint');
-      const val = usernameInput.value.trim();
+      const cleaned = usernameInput.value.toLowerCase().replace(/[^a-z0-9._]/g, '').slice(0, 30);
+      if (usernameInput.value !== cleaned) usernameInput.value = cleaned;
+      const val = cleaned;
+      renderUsernameSuggestions([]);
 
       if (val.length < 3) {
-        hint.textContent = 'Username must be at least 3 characters.';
+        hint.textContent = 'Username must be 3–30 chars (lowercase letters, numbers, _ or .).';
         hint.className = 'field-hint invalid';
         isUsernameAvailable = false;
         validateForm();
         return;
       }
 
-      hint.textContent = 'Checking availability...';
+      if (!IG_USERNAME_REGEX.test(val)) {
+        hint.textContent = 'Cannot start/end with "." or contain consecutive ".."';
+        hint.className = 'field-hint invalid';
+        isUsernameAvailable = false;
+        validateForm();
+        return;
+      }
+
+      hint.textContent = 'Checking @' + val + '...';
       hint.className = 'field-hint';
 
       usernameTimeout = setTimeout(async () => {
         try {
           const res = await API.get(`/api/auth/check-username?username=${encodeURIComponent(val)}`);
           if (res.available) {
-            hint.textContent = `✓ '${val}' is available!`;
+            hint.textContent = `✓ @${val} is available!`;
             hint.className = 'field-hint valid';
             isUsernameAvailable = true;
+            renderUsernameSuggestions([]);
           } else {
-            hint.textContent = `✗ '${val}' is already taken.`;
+            hint.textContent = `✗ @${val} is already taken.`;
             hint.className = 'field-hint invalid';
             isUsernameAvailable = false;
+            renderUsernameSuggestions(res.suggestions || []);
           }
         } catch (e) {
-          hint.textContent = 'Error checking username.';
+          hint.textContent = e.message || 'Invalid username format.';
           hint.className = 'field-hint invalid';
           isUsernameAvailable = false;
         }
         validateForm();
-      }, 400);
+      }, 350);
     });
 
     // 2. Password Strength Validation
@@ -1113,15 +1157,35 @@
       validateForm();
     }
 
-    // 4. Confirm Email Match
-    confirmEmailInput.addEventListener('input', () => {
+    // 4. Confirm Email Match (Strict validation)
+    function checkConfirmEmailMatch() {
       const hint = document.getElementById('confirm-email-hint');
-      if (!confirmEmailInput.value) {
+      if (!hint) return;
+      const emailVal = emailInput.value.trim();
+      const confirmVal = confirmEmailInput.value.trim();
+
+      if (!confirmVal) {
         hint.textContent = '';
         hint.className = 'field-hint';
+        validateForm();
         return;
       }
-      if (emailInput.value.toLowerCase() === confirmEmailInput.value.toLowerCase()) {
+
+      if (!emailVal) {
+        hint.textContent = '✗ Please enter your Email above first';
+        hint.className = 'field-hint invalid';
+        validateForm();
+        return;
+      }
+
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailVal)) {
+        hint.textContent = '✗ Enter a valid Email above first';
+        hint.className = 'field-hint invalid';
+        validateForm();
+        return;
+      }
+
+      if (emailVal.toLowerCase() === confirmVal.toLowerCase()) {
         hint.textContent = '✓ Emails match';
         hint.className = 'field-hint valid';
       } else {
@@ -1129,7 +1193,10 @@
         hint.className = 'field-hint invalid';
       }
       validateForm();
-    });
+    }
+
+    confirmEmailInput.addEventListener('input', checkConfirmEmailMatch);
+    setTimeout(checkConfirmEmailMatch, 300);
 
     // 5. Send OTP Handler
     sendOtpBtn.addEventListener('click', async () => {
@@ -1144,6 +1211,7 @@
       }
 
       const originalBtnText = sendOtpBtn.textContent || 'SEND OTP';
+      if (failedBadge) failedBadge.style.display = 'none';
       sendOtpBtn.disabled = true;
       sendOtpBtn.textContent = 'PLEASE WAIT...';
       statusMsg.textContent = 'Contacting security dispatch server...';
@@ -1192,6 +1260,8 @@
       sendOtpBtn.textContent = `RESEND IN ${formatTime(countdownRemaining)}`;
       statusMsg.textContent = `OTP code dispatched. You may request a new code in ${formatTime(countdownRemaining)}.`;
       statusMsg.style.color = '#0284c7';
+      const cancelOtpBtn = document.getElementById('btn-cancel-otp');
+      if (cancelOtpBtn) cancelOtpBtn.style.display = 'block';
 
       otpCountdownTimer = setInterval(() => {
         countdownRemaining--;
@@ -1226,6 +1296,34 @@
         }
       }
     });
+
+    // Cancel OTP button handler
+    const cancelOtpBtn = document.getElementById('btn-cancel-otp');
+    if (cancelOtpBtn) {
+      cancelOtpBtn.addEventListener('click', () => {
+        clearInterval(otpCountdownTimer);
+        countdownRemaining = 0;
+        isOtpVerified = false;
+        verifiedDestination = null;
+        otpCodeInput.value = '';
+        verifyOtpBtn.disabled = true;
+        verifyOtpBtn.textContent = 'VERIFY OTP';
+        verifyOtpBtn.classList.remove('ready-to-verify');
+        verifyOtpBtn.style.background = '';
+        verifyOtpBtn.style.borderColor = '';
+        verifyOtpBtn.style.color = '';
+        sendOtpBtn.disabled = false;
+        sendOtpBtn.textContent = 'SEND OTP';
+        verifiedBadge.style.display = 'none';
+        if (failedBadge) failedBadge.style.display = 'none';
+        cancelOtpBtn.style.display = 'none';
+        statusMsg.textContent = 'OTP cancelled. You can edit your email and click SEND OTP again.';
+        statusMsg.style.color = '#64748b';
+        showToast('OTP verification cancelled.', 'info');
+        if (emailInput && !emailInput.readOnly) emailInput.focus();
+        validateForm();
+      });
+    }
 
     // Enter key submits verification
     otpCodeInput.addEventListener('keydown', (e) => {
@@ -1281,7 +1379,8 @@
           showToast('OTP verified successfully!', 'success');
           
           verifiedBadge.style.display = 'flex';
-          verifiedLabel.textContent = `${targetDestination}`;
+          verifiedBadge.textContent = '✓ Verification complete';
+          if (failedBadge) failedBadge.style.display = 'none';
           verifyOtpBtn.textContent = 'VERIFIED ✓';
           verifyOtpBtn.disabled = true;
           verifyOtpBtn.classList.remove('ready-to-verify');
@@ -1290,6 +1389,7 @@
           verifyOtpBtn.style.color = '#ffffff';
           sendOtpBtn.disabled = true;
           clearInterval(otpCountdownTimer);
+          if (cancelOtpBtn) cancelOtpBtn.style.display = 'none';
           statusMsg.textContent = '✓ Security verification completed!';
           statusMsg.style.color = '#059669';
 
@@ -1299,6 +1399,11 @@
         }
       } catch (err) {
         showToast(err.message || 'Invalid or expired OTP.', 'error');
+        verifiedBadge.style.display = 'none';
+        if (failedBadge) {
+          failedBadge.textContent = '✗ Wrong verification';
+          failedBadge.style.display = 'block';
+        }
         verifyOtpBtn.disabled = false;
         verifyOtpBtn.textContent = 'VERIFY OTP';
         verifyOtpBtn.classList.add('ready-to-verify');

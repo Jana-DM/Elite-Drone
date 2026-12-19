@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const bcrypt = require('bcrypt');
 const db = require('../config/db');
 const { sendEmailOtp } = require('../config/mailer');
@@ -54,8 +55,8 @@ exports.sendOtp = async (req, res) => {
       });
     }
 
-    // 3. Generate 4-digit numeric OTP
-    const rawOtp = Math.floor(1000 + Math.random() * 9000).toString();
+    // 3. Generate cryptographically random 4-digit numeric OTP
+    const rawOtp = crypto.randomInt(1000, 10000).toString();
     const otpHash = await bcrypt.hash(rawOtp, 10);
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
 

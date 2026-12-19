@@ -10,26 +10,55 @@ require('dotenv').config();
 const JWT_SECRET = process.env.JWT_SECRET || 'elite_drone_super_secure_jwt_secret_key_2026_antigravity';
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
 
-// 1. Check Username Availability
+const INSTAGRAM_USERNAME_REGEX = /^(?!.*\.\.)(?!^\.)(?!.*\.$)[a-z0-9._]{3,30}$/;
+
+// 1. Check Username Availability (Instagram-style rules + suggestions)
 exports.checkUsername = async (req, res) => {
   try {
     const { username } = req.query;
-    if (!username || username.trim().length < 3) {
+    const cleanUser = String(username || '').trim().toLowerCase();
+
+    if (cleanUser.length < 3) {
       return res.status(400).json({ success: false, message: 'Username must be at least 3 characters.' });
     }
+    if (!INSTAGRAM_USERNAME_REGEX.test(cleanUser)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Usernames can only use lowercase letters, numbers, underscores (_), and periods (.), without consecutive or leading/trailing periods.',
+      });
+    }
 
-    const cleanUser = username.trim().toLowerCase();
-    
     // Check in users and admin_users
     const userRes = await db.query('SELECT id FROM users WHERE LOWER(username) = $1', [cleanUser]);
     const adminRes = await db.query('SELECT id FROM admin_users WHERE LOWER(username) = $1', [cleanUser]);
 
     const isAvailable = userRes.rows.length === 0 && adminRes.rows.length === 0;
 
+    let suggestions = [];
+    if (!isAvailable) {
+      const base = cleanUser.replace(/\.+$/, '').slice(0, 22);
+      const candidates = [
+        `${base}_${Math.floor(10 + Math.random() * 89)}`,
+        `${base}.drone`,
+        `${base}_${new Date().getFullYear()}`,
+        `${base}_official`,
+      ].filter(c => INSTAGRAM_USERNAME_REGEX.test(c));
+
+      for (const candidate of candidates) {
+        if (suggestions.length >= 3) break;
+        const uChk = await db.query('SELECT id FROM users WHERE LOWER(username) = $1', [candidate]);
+        const aChk = await db.query('SELECT id FROM admin_users WHERE LOWER(username) = $1', [candidate]);
+        if (uChk.rows.length === 0 && aChk.rows.length === 0) {
+          suggestions.push(candidate);
+        }
+      }
+    }
+
     return res.json({
       success: true,
       available: isAvailable,
       username: cleanUser,
+      suggestions,
       message: isAvailable ? 'Username is available!' : 'Username is already taken.',
     });
   } catch (err) {
@@ -126,6 +155,12 @@ exports.register = async (req, res) => {
     }
 
     const cleanUser = username.trim().toLowerCase();
+    if (!INSTAGRAM_USERNAME_REGEX.test(cleanUser)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Username must be 3–30 chars using lowercase letters, numbers, underscores (_), or periods (.).',
+      });
+    }
     const existingUser = await db.query('SELECT id FROM users WHERE LOWER(username) = $1', [cleanUser]);
     if (existingUser.rows.length > 0) {
       return res.status(400).json({ success: false, message: 'This username is already taken.' });
@@ -531,8 +566,8 @@ exports.forgotPassword = async (req, res) => {
 
     const targetUser = userRes.rows[0] || adminRes.rows[0];
 
-    // Generate 4-digit reset OTP
-    const rawOtp = Math.floor(1000 + Math.random() * 9000).toString();
+    // Generate cryptographically random 4-digit reset OTP
+    const rawOtp = crypto.randomInt(1000, 10000).toString();
     const tokenHash = await bcrypt.hash(rawOtp, 10);
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 mins
 

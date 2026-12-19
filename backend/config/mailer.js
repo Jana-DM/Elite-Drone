@@ -83,7 +83,57 @@ async function sendEmailOtp({ to, otpCode, purpose = 'Verification' }) {
   return { success: true, method: 'console_fallback' };
 }
 
+async function sendBookingPdfEmail({ to, booking, pdfBase64, filename }) {
+  if (!to || !transporter) {
+    return { success: false, method: 'skipped' };
+  }
+
+  const cleanBase64 = String(pdfBase64 || '').replace(/^data:application\/pdf[^,]*;base64,/i, '');
+  const attachments = cleanBase64
+    ? [{
+        filename: filename || `EliteDrone-Booking-${booking.bookingReference || booking.bookingId || 'Receipt'}.pdf`,
+        content: Buffer.from(cleanBase64, 'base64'),
+        contentType: 'application/pdf',
+      }]
+    : [];
+
+  const mailOptions = {
+    from: `"${process.env.FROM_NAME || 'Elite Drone Service'}" <${process.env.FROM_EMAIL || emailUser || 'elitedrones.collab@gmail.com'}>`,
+    to,
+    subject: `Booking Confirmation PDF (${booking.bookingReference || booking.bookingId}) - Elite Drone Service`,
+    html: `
+      <div style="font-family: 'Helvetica Neue', Arial, sans-serif; background-color: #071426; color: #f8fafc; padding: 24px; border-radius: 12px; max-width: 580px; margin: auto; border: 1px solid #0284c7;">
+        <h2 style="color: #38bdf8; margin-top: 0;">ELITE DRONE SERVICE — BOOKING PDF</h2>
+        <p style="color: #cbd5e1; font-size: 14px; line-height: 1.6;">
+          A new drone booking has been recorded. Please find the official <strong>Booking Confirmation PDF</strong> attached to this email.
+        </p>
+        <div style="background: rgba(255,255,255,0.05); border-radius: 8px; padding: 14px; font-size: 13px; color: #e2e8f0; line-height: 1.7;">
+          <div><strong>Booking ID:</strong> ${booking.bookingReference || booking.bookingId}</div>
+          <div><strong>Customer:</strong> ${booking.customerName}</div>
+          <div><strong>Mobile:</strong> ${booking.mobile || 'N/A'}</div>
+          <div><strong>Email:</strong> ${booking.email}</div>
+          <div><strong>Service / Event:</strong> ${booking.serviceName || booking.service}</div>
+          <div><strong>Amount:</strong> Rs. ${Number(booking.amount || booking.totalAmount || 0).toLocaleString('en-IN')}</div>
+          <div><strong>Payment:</strong> ${booking.paymentStatus}</div>
+        </div>
+        <p style="color: #94a3b8; font-size: 12px; margin-top: 18px;">Stay Connected with Elite Drone • DGCA Compliant Aerial Operations</p>
+      </div>
+    `,
+    attachments,
+  };
+
+  try {
+    await transporter.sendMail(mailOptions);
+    console.log(`📎 Booking PDF email dispatched via SMTP to ${to}`);
+    return { success: true, method: 'smtp' };
+  } catch (err) {
+    console.error(`❌ Failed to send Booking PDF email to ${to}:`, err.message);
+    return { success: false, error: err.message };
+  }
+}
+
 module.exports = {
   transporter,
   sendEmailOtp,
+  sendBookingPdfEmail,
 };

@@ -641,6 +641,15 @@
                     VERIFY OTP
                 </button>
 
+                <button
+                    type="button"
+                    id="cancelOtpBtn"
+                    class="btn-otp-action"
+                    style="display: none; margin-top: 0.6rem; border: 1.5px solid #fca5a5; color: #dc2626; background: #fef2f2;"
+                >
+                    CANCEL OTP
+                </button>
+
                 <!-- Status / Countdown Message -->
                 <div
                     id="otpTimer"
@@ -653,12 +662,19 @@
                     class="field-error"
                 ></div>
 
-                <!-- Verified Badge -->
+                <!-- Verification Result Box (Green on success, Red on wrong verification) -->
                 <div
                     id="otpSuccess"
                     class="otp-verified-badge"
+                    style="justify-content: center;"
                 >
-                    ✓ Security Verification Completed for <span id="verified-destination-label"></span>
+                    ✓ Verification complete
+                </div>
+                <div
+                    id="otpFailed"
+                    style="display: none; margin-top: 0.75rem; padding: 0.75rem 1rem; border-radius: 10px; background: #fef2f2; border: 1.5px solid #fca5a5; color: #dc2626; font-size: 0.88rem; font-weight: 700; text-align: center;"
+                >
+                    ✗ Wrong verification
                 </div>
 
             </div>
@@ -1037,6 +1053,7 @@
                     <h2>Booking Confirmed!</h2>
                     <p>Your drone shoot has been successfully booked.</p>
                     <div id="bookingSuccessDetails" class="booking-success-details"></div>
+                    <div id="bookingSuccessActions" style="display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin: 14px 0;"></div>
                     <div id="bookingSuccessError" class="booking-success-error" aria-live="assertive"></div>
                     <div class="booking-success-progress" aria-hidden="true"><span></span></div>
                     <p class="booking-success-redirect">Returning to Elite Drone...</p>
@@ -1053,6 +1070,7 @@
 
 </main>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script src="booking.js"></script>
 
 </body>
