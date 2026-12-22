@@ -1292,6 +1292,9 @@ async function completeBooking(paymentStatus) {
 
         // Clear draft and show success card
         localStorage.removeItem("eliteDroneBookingForm");
+        if (typeof window.showToast === "function") {
+            window.showToast("Successfully booked! Confirmation & daily countdown reminders will be sent to your Gmail.", "success");
+        }
         showBookingSuccess(bookingData, waUrl);
 
     } catch (error) {

@@ -244,9 +244,9 @@ exports.handleEmailAction = async (req, res) => {
       customerMsg = `Your drone shoot ${booking.booking_reference} has been marked as Completed! Thank you for flying with Elite Drone Service.`;
     } else if (decoded.action === 'mark_not_done') {
       nextStatus = booking.status === 'Cancelled' ? 'Pending' : booking.status;
-      adminNote = 'Project marked as Not Done by Admin via email — follow-up required.';
+      adminNote = 'Project marked as UnDone by Admin via email — follow-up required.';
       title = 'Project Status Updated';
-      customerMsg = `Your drone shoot ${booking.booking_reference} is currently marked Not Done and remains scheduled for follow-up.`;
+      customerMsg = `Your drone shoot ${booking.booking_reference} is currently marked UnDone and remains scheduled for follow-up.`;
     } else {
       return res.status(400).send(renderHtml('Invalid Action', 'Unsupported email action.', true));
     }
@@ -303,71 +303,111 @@ exports.handleEmailAction = async (req, res) => {
   }
 };
 
-// 3c. Send Shoot Countdown Reminders & Done/Not Done Check to Admin Gmail
-exports.sendShootReminders = async (req, res) => {
+// 3c. Core Shoot Reminder Dispatcher (Admin + Each Particular Client)
+async function dispatchShootReminders(baseUrl) {
+  const activeRes = await db.query(`
+    SELECT * FROM bookings
+    WHERE status IN ('Pending', 'Confirmed')
+    ORDER BY event_date ASC
+  `);
+
+  const activeBookings = activeRes.rows;
+  if (activeBookings.length === 0) {
+    return { count: 0, adminEmail: null, clientEmailsSent: 0 };
+  }
+
+  let adminEmail = 'elitedrones.collab@gmail.com';
   try {
-    const activeRes = await db.query(`
-      SELECT * FROM bookings
-      WHERE status IN ('Pending', 'Confirmed')
-      ORDER BY event_date ASC
-    `);
+    const emailSetting = await db.query("SELECT value FROM settings WHERE key = 'emergency_email'");
+    if (emailSetting.rows.length > 0 && emailSetting.rows[0].value) adminEmail = emailSetting.rows[0].value;
+  } catch (e) {}
 
-    const activeBookings = activeRes.rows;
-    if (activeBookings.length === 0) {
-      return res.json({ success: true, count: 0, message: 'No active or upcoming shoots to remind.' });
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayMs = new Date(`${todayStr}T00:00:00Z`).getTime();
+
+  const rowsHtml = activeBookings.map(b => {
+    const startStr = new Date(b.event_date).toISOString().slice(0, 10);
+    let endStr = b.end_date ? new Date(b.end_date).toISOString().slice(0, 10) : null;
+    if (!endStr && b.admin_notes) {
+      const m = b.admin_notes.match(/End Date:\s*(\d{4}-\d{2}-\d{2})/);
+      if (m) endStr = m[1];
     }
+    if (!endStr) endStr = startStr;
 
-    let adminEmail = 'elitedrones.collab@gmail.com';
-    try {
-      const emailSetting = await db.query("SELECT value FROM settings WHERE key = 'emergency_email'");
-      if (emailSetting.rows.length > 0 && emailSetting.rows[0].value) adminEmail = emailSetting.rows[0].value;
-    } catch (e) {}
+    const startMs = new Date(`${startStr}T00:00:00Z`).getTime();
+    const daysUntilStart = Math.round((startMs - todayMs) / (1000 * 60 * 60 * 24));
+    const reminderLabel = daysUntilStart > 0
+      ? `⏳ ${daysUntilStart} day(s) left until shoot (${startStr} to ${endStr})`
+      : (todayStr <= endStr ? `🚁 Shoot Active (${startStr} to ${endStr})` : `✅ Shoot Ended (${endStr}) — Mark Done or UnDone?`);
 
-    const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
-    const todayStr = new Date().toISOString().slice(0, 10);
-    const todayMs = new Date(`${todayStr}T00:00:00Z`).getTime();
+    const doneToken = jwt.sign({ bookingId: b.id, action: 'mark_done', purpose: 'admin_email_action' }, JWT_SECRET, { expiresIn: '7d' });
+    const notDoneToken = jwt.sign({ bookingId: b.id, action: 'mark_not_done', purpose: 'admin_email_action' }, JWT_SECRET, { expiresIn: '7d' });
 
-    const rowsHtml = activeBookings.map(b => {
-      const startStr = new Date(b.event_date).toISOString().slice(0, 10);
-      let endStr = b.end_date ? new Date(b.end_date).toISOString().slice(0, 10) : null;
-      if (!endStr && b.admin_notes) {
-        const m = b.admin_notes.match(/End Date:\s*(\d{4}-\d{2}-\d{2})/);
-        if (m) endStr = m[1];
-      }
-      if (!endStr) endStr = startStr;
-
-      const startMs = new Date(`${startStr}T00:00:00Z`).getTime();
-      const daysUntilStart = Math.round((startMs - todayMs) / (1000 * 60 * 60 * 24));
-      const reminderLabel = daysUntilStart > 0
-        ? `⏳ ${daysUntilStart} day(s) left until shoot (${startStr} to ${endStr})`
-        : (todayStr <= endStr ? `🚁 Shoot Active (${startStr} to ${endStr})` : `✅ Shoot Ended (${endStr}) — Mark Done?`);
-
-      const doneToken = jwt.sign({ bookingId: b.id, action: 'mark_done', purpose: 'admin_email_action' }, JWT_SECRET, { expiresIn: '7d' });
-      const notDoneToken = jwt.sign({ bookingId: b.id, action: 'mark_not_done', purpose: 'admin_email_action' }, JWT_SECRET, { expiresIn: '7d' });
-
-      return `
-        <div style="background: rgba(255,255,255,0.05); border: 1px solid rgba(56,189,248,0.25); border-radius: 8px; padding: 12px; margin-bottom: 10px;">
-          <div style="font-weight: bold; color: #38bdf8;">${b.booking_reference} • ${b.customer_name} (${b.mobile || 'N/A'})</div>
-          <div style="font-size: 13px; color: #e2e8f0; margin: 4px 0;">${reminderLabel}</div>
-          <div style="margin-top: 8px;">
-            <a href="${baseUrl}/api/admin/email-action?token=${encodeURIComponent(doneToken)}" style="display:inline-block;padding:6px 12px;border-radius:6px;background:#16a34a;color:#fff;text-decoration:none;font-size:12px;font-weight:bold;margin-right:6px;">✓ Project Done</a>
-            <a href="${baseUrl}/api/admin/email-action?token=${encodeURIComponent(notDoneToken)}" style="display:inline-block;padding:6px 12px;border-radius:6px;background:#dc2626;color:#fff;text-decoration:none;font-size:12px;font-weight:bold;">✕ Not Done</a>
-          </div>
+    return `
+      <div style="background: rgba(255,255,255,0.05); border: 1px solid rgba(56,189,248,0.25); border-radius: 8px; padding: 12px; margin-bottom: 10px;">
+        <div style="font-weight: bold; color: #38bdf8;">${b.booking_reference} • ${b.customer_name} (${b.mobile || 'N/A'})</div>
+        <div style="font-size: 13px; color: #e2e8f0; margin: 4px 0;">${reminderLabel}</div>
+        <div style="margin-top: 8px;">
+          <a href="${baseUrl}/api/admin/email-action?token=${encodeURIComponent(doneToken)}" style="display:inline-block;padding:6px 12px;border-radius:6px;background:#16a34a;color:#fff;text-decoration:none;font-size:12px;font-weight:bold;margin-right:6px;">✓ Project Done</a>
+          <a href="${baseUrl}/api/admin/email-action?token=${encodeURIComponent(notDoneToken)}" style="display:inline-block;padding:6px 12px;border-radius:6px;background:#dc2626;color:#fff;text-decoration:none;font-size:12px;font-weight:bold;">✕ UnDone</a>
         </div>
-      `;
-    }).join('');
+      </div>
+    `;
+  }).join('');
+
+  // 1. Send Admin Summary Email
+  await sendStatusEmail({
+    to: adminEmail,
+    subject: `Daily Shoot Reminders (${activeBookings.length} Active) - Elite Drone Service`,
+    heading: 'SHOOT REMINDERS & PROJECT COMPLETION',
+    message: `You have <strong>${activeBookings.length}</strong> active/upcoming shoot(s). Mark projects Done or UnDone directly below:${rowsHtml}`,
+  });
+
+  // 2. Send Individual Reminder Email to Each Particular Client
+  let clientEmailsSent = 0;
+  for (const b of activeBookings) {
+    if (!b.email) continue;
+    const startStr = new Date(b.event_date).toISOString().slice(0, 10);
+    let endStr = b.end_date ? new Date(b.end_date).toISOString().slice(0, 10) : null;
+    if (!endStr && b.admin_notes) {
+      const m = b.admin_notes.match(/End Date:\s*(\d{4}-\d{2}-\d{2})/);
+      if (m) endStr = m[1];
+    }
+    if (!endStr) endStr = startStr;
+
+    const startMs = new Date(`${startStr}T00:00:00Z`).getTime();
+    const daysUntilStart = Math.round((startMs - todayMs) / (1000 * 60 * 60 * 24));
+    const clientMsg = daysUntilStart > 0
+      ? `Hi <strong>${b.customer_name}</strong>, this is your daily reminder: your Elite Drone shoot (<strong>${b.booking_reference}</strong>) is in <strong>${daysUntilStart} day(s)</strong> (${startStr} to ${endStr}).`
+      : (todayStr <= endStr
+        ? `Hi <strong>${b.customer_name}</strong>, your Elite Drone shoot (<strong>${b.booking_reference}</strong>) is active (${startStr} to ${endStr}). Our flight crew is ready!`
+        : `Hi <strong>${b.customer_name}</strong>, thank you for choosing Elite Drone Service for your shoot (<strong>${b.booking_reference}</strong>, ${startStr} to ${endStr}).`);
 
     await sendStatusEmail({
-      to: adminEmail,
-      subject: `Daily Shoot Reminders (${activeBookings.length} Active) - Elite Drone Service`,
-      heading: 'SHOOT REMINDERS & PROJECT COMPLETION',
-      message: `You have <strong>${activeBookings.length}</strong> active/upcoming shoot(s). Mark projects Done or Not Done directly below:${rowsHtml}`,
-    });
+      to: b.email,
+      subject: `Shoot Reminder: ${b.booking_reference} - Elite Drone Service`,
+      heading: 'ELITE DRONE SHOOT REMINDER',
+      message: clientMsg,
+      booking: b,
+    }).then(r => { if (r && r.success) clientEmailsSent++; }).catch(() => null);
+  }
 
+  return { count: activeBookings.length, adminEmail, clientEmailsSent };
+}
+
+exports.dispatchShootReminders = dispatchShootReminders;
+
+exports.sendShootReminders = async (req, res) => {
+  try {
+    const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+    const result = await dispatchShootReminders(baseUrl);
+    if (result.count === 0) {
+      return res.json({ success: true, count: 0, message: 'No active or upcoming shoots to remind.' });
+    }
     return res.json({
       success: true,
-      count: activeBookings.length,
-      message: `Reminder email for ${activeBookings.length} shoot(s) dispatched to ${adminEmail}!`,
+      count: result.count,
+      message: `Reminders sent for ${result.count} shoot(s) to Admin (${result.adminEmail}) and ${result.clientEmailsSent} client(s)!`,
     });
   } catch (err) {
     console.error('Error sending shoot reminders:', err);

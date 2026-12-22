@@ -86,13 +86,11 @@ app.use('/api/notifications', require('./routes/notificationRoutes'));
 app.get('/api/stats', async (req, res) => {
   try {
     const usersCount = await db.query('SELECT count(*) FROM users');
-    const bookingsCount = await db.query("SELECT count(*) FROM bookings WHERE status IN ('Confirmed', 'Completed')");
-    const allBookingsCount = await db.query('SELECT count(*) FROM bookings');
+    const bookingsCount = await db.query("SELECT count(*) FROM bookings WHERE status = 'Completed'");
     const servicesCount = await db.query('SELECT count(*) FROM services WHERE is_active = TRUE');
 
     const registeredUsers = parseInt(usersCount.rows[0].count, 10) || 0;
-    const completedOrConfirmed = parseInt(bookingsCount.rows[0].count, 10);
-    const projectsCompleted = completedOrConfirmed > 0 ? completedOrConfirmed : (parseInt(allBookingsCount.rows[0].count, 10) || 0);
+    const projectsCompleted = parseInt(bookingsCount.rows[0].count, 10) || 0;
     const aerialWorks = parseInt(servicesCount.rows[0].count, 10) || 5;
 
     res.json({
@@ -358,8 +356,8 @@ app.post('/api/booking/notify', protect, async (req, res) => {
       VALUES ($1, 'Booking Request Received', $2, 'info', '/dashboard.html')
     `, [userId, `Your flight booking ${bookingRef} for ${serviceName} on ${eventDate} is pending review.`]);
 
-    // Dispatch Booking PDF via Gmail SMTP to Admin & Customer (100% free, non-blocking)
-    if (booking.pdfBase64) {
+    // Dispatch Booking PDF + Countdown Info via Gmail SMTP to Admin & Customer (100% free, non-blocking)
+    {
       let adminEmail = process.env.SMTP_USER || process.env.FROM_EMAIL || 'elitedrones.collab@gmail.com';
       try {
         const emailSetting = await db.query("SELECT value FROM settings WHERE key = 'emergency_email'");
@@ -368,27 +366,33 @@ app.post('/api/booking/notify', protect, async (req, res) => {
         }
       } catch (e) {}
 
-      const recipients = Array.from(new Set([adminEmail, email].filter(Boolean)));
-      const pdfPayload = {
-        bookingReference: bookingRef,
-        bookingId: booking.bookingId || bookingRef,
-        customerName,
-        mobile,
-        email,
-        serviceName,
-        amount,
-        paymentStatus,
-      };
-      Promise.allSettled(
-        recipients.map(recipient =>
-          sendBookingPdfEmail({
-            to: recipient,
-            booking: pdfPayload,
-            pdfBase64: booking.pdfBase64,
-            filename: `EliteDrone-Booking-${booking.bookingId || bookingRef}.pdf`,
-          })
-        )
-      ).catch(() => null);
+      const todayMs = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`).getTime();
+      const startMs = new Date(`${eventDate}T00:00:00Z`).getTime();
+      const daysLeft = Math.max(0, Math.round((startMs - todayMs) / (1000 * 60 * 60 * 24)));
+
+      if (booking.pdfBase64) {
+        const recipients = Array.from(new Set([adminEmail, email].filter(Boolean)));
+        const pdfPayload = {
+          bookingReference: bookingRef,
+          bookingId: booking.bookingId || bookingRef,
+          customerName,
+          mobile,
+          email,
+          serviceName: `${serviceName} (${daysLeft} day(s) left • ${eventDate} to ${endDate})`,
+          amount,
+          paymentStatus,
+        };
+        Promise.allSettled(
+          recipients.map(recipient =>
+            sendBookingPdfEmail({
+              to: recipient,
+              booking: pdfPayload,
+              pdfBase64: booking.pdfBase64,
+              filename: `EliteDrone-Booking-${booking.bookingId || bookingRef}.pdf`,
+            })
+          )
+        ).catch(() => null);
+      }
     }
 
     return res.status(201).json({
@@ -428,12 +432,41 @@ app.use((err, req, res, next) => {
 
 // Start Server
 if (require.main === module) {
+  const { dispatchShootReminders } = require('./controllers/adminController');
+
+  async function runDailyReminderCheck() {
+    try {
+      const todayKey = new Date().toISOString().slice(0, 10);
+      const existing = await db.query("SELECT value FROM settings WHERE key = 'last_daily_reminder_date'");
+      if (existing.rows.length > 0 && existing.rows[0].value === todayKey) {
+        return;
+      }
+      const baseUrl = (process.env.APP_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
+      const result = await dispatchShootReminders(baseUrl);
+      await db.query(
+        `INSERT INTO settings (key, value, description)
+         VALUES ('last_daily_reminder_date', $1, 'Last date automatic daily shoot reminders were sent')
+         ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = NOW()`,
+        [todayKey]
+      );
+      if (result.count > 0) {
+        console.log(`📧 Daily reminders sent for ${result.count} shoot(s) to Admin & ${result.clientEmailsSent} client(s).`);
+      }
+    } catch (err) {
+      console.warn('Daily reminder scheduler note:', err.message);
+    }
+  }
+
   const server = app.listen(PORT, () => {
     console.log(`===============================================`);
     console.log(`🚁 ELITE DRONE SERVICE backend running!`);
     console.log(`📡 URL: http://localhost:${PORT}`);
     console.log(`🩺 Health: http://localhost:${PORT}/api/health`);
     console.log(`===============================================`);
+
+    // Check daily reminders shortly after startup & every 6 hours
+    setTimeout(runDailyReminderCheck, 5000);
+    setInterval(runDailyReminderCheck, 6 * 60 * 60 * 1000);
   });
 
   const shutdown = () => {

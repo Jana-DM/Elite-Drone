@@ -101,8 +101,43 @@
       border-bottom: 1px solid var(--border-subtle);
     }
     .customer-content-area .stat-cards-grid {
+      display: grid;
       grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)) !important;
-      gap: 1.15rem !important;
+      gap: 1.25rem !important;
+    }
+    .dash-stat-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 1.4rem 1.5rem;
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+    .dash-stat-icon {
+      width: 46px;
+      height: 46px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      color: var(--primary-light);
+    }
+    .dash-stat-val {
+      font-size: 1.75rem;
+      font-weight: 800;
+      color: #fff;
+      line-height: 1.15;
+    }
+    .dash-stat-lbl {
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text-muted);
+      margin-top: 0.25rem;
     }
     .customer-content-area .bookings-panel {
       border-radius: 14px;

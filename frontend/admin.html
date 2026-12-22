@@ -77,8 +77,48 @@
       border-bottom: 1px solid var(--border-subtle);
     }
     .admin-content-area .stat-cards-grid {
+      display: grid;
       grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)) !important;
-      gap: 1.15rem !important;
+      gap: 1.25rem !important;
+    }
+    .dash-stat-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 1.4rem 1.5rem;
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      transition: border-color 0.2s ease, transform 0.2s ease;
+    }
+    .dash-stat-card:hover {
+      border-color: rgba(56, 189, 248, 0.35);
+      transform: translateY(-2px);
+    }
+    .dash-stat-icon {
+      width: 46px;
+      height: 46px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      color: var(--primary-light);
+    }
+    .dash-stat-val {
+      font-size: 1.75rem;
+      font-weight: 800;
+      color: #fff;
+      line-height: 1.15;
+    }
+    .dash-stat-lbl {
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text-muted);
+      margin-top: 0.25rem;
     }
     .admin-content-area .bookings-panel {
       border-radius: 14px;
@@ -580,7 +620,6 @@
               <h3 style="font-size: 1.25rem; color: #34d399;">✓ Projects Done (Completed Shoots)</h3>
               <p style="font-size: 0.85rem; color: var(--text-muted);">Completed drone shoots appear at the top as projects finish</p>
             </div>
-            <button class="btn btn-primary btn-sm" onclick="sendAdminRemindersEmail()">📧 Send Reminders to Admin Gmail</button>
           </div>
 
           <div class="table-responsive">
@@ -602,12 +641,12 @@
           </div>
         </div>
 
-        <!-- Upcoming & Active Shoot Reminders (Done or Not Done) -->
+        <!-- Upcoming & Active Shoot Reminders (Done or UnDone) -->
         <div class="bookings-panel">
           <div class="panel-header">
             <div>
-              <h3 style="font-size: 1.25rem; color: #fff;">Shoot Countdown Reminders &amp; Done / Not Done</h3>
-              <p style="font-size: 0.85rem; color: var(--text-muted);">Daily countdown until shoot date, then mark Project Done or Not Done on end date</p>
+              <h3 style="font-size: 1.25rem; color: #fff;">Shoot Countdown Reminders &amp; Done / UnDone</h3>
+              <p style="font-size: 0.85rem; color: var(--text-muted);">Daily countdown until shoot date, then mark Project Done or UnDone on end date</p>
             </div>
             <button class="btn btn-secondary btn-sm" onclick="loadAdminBookings()">Refresh</button>
           </div>
@@ -1426,7 +1465,7 @@
                 <td>
                   <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
                     <button onclick="handleProjectDoneDecision(${b.id}, true)" class="btn btn-secondary btn-sm" style="padding: 0.3rem 0.6rem; font-size: 0.75rem; border-color: rgba(16,185,129,0.6); color: #34d399;">✓ Done</button>
-                    <button onclick="handleProjectDoneDecision(${b.id}, false)" class="btn btn-secondary btn-sm" style="padding: 0.3rem 0.6rem; font-size: 0.75rem; border-color: rgba(239,68,68,0.6); color: #f87171;">✕ Not Done</button>
+                    <button onclick="handleProjectDoneDecision(${b.id}, false)" class="btn btn-secondary btn-sm" style="padding: 0.3rem 0.6rem; font-size: 0.75rem; border-color: rgba(239,68,68,0.6); color: #f87171;">✕ UnDone</button>
                   </div>
                 </td>
               </tr>
@@ -1453,10 +1492,10 @@
           status: isDone ? 'Completed' : 'Pending',
           admin_notes: isDone
             ? 'Project verified and marked Done by Admin.'
-            : 'Verified Not Done by Admin — follow-up required.'
+            : 'Verified UnDone by Admin — follow-up required.'
         });
         if (res.success) {
-          showToast(isDone ? 'Project verified & marked Done ✓!' : 'Marked Not Done — remains active.', 'success');
+          showToast(isDone ? 'Project verified & marked Done ✓!' : 'Marked UnDone — remains active.', 'success');
           await loadMetrics();
           await loadAdminBookings();
         }
@@ -1474,7 +1513,7 @@
       if (titleEl) {
         titleEl.textContent = isDone
           ? 'Are you sure this project is Done?'
-          : 'Mark this project as Not Done?';
+          : 'Mark this project as UnDone?';
       }
       if (subEl && b) {
         subEl.textContent = `${b.booking_reference} • ${b.customer_name} (${b.service_name || b.event_type || 'Aerial Shoot'})`;
