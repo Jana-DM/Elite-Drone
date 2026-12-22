@@ -3,6 +3,9 @@ const router = express.Router();
 const adminController = require('../controllers/adminController');
 const { protect, adminOnly } = require('../middleware/authMiddleware');
 
+// Signed one-click email action for Admin (Approve/Deny Cancel, Confirm Reschedule)
+router.get('/email-action', adminController.handleEmailAction);
+
 // Guard all admin routes with auth and admin role check
 router.use(protect);
 router.use(adminOnly);
@@ -13,6 +16,7 @@ router.get('/metrics', adminController.getMetrics);
 // Bookings management
 router.get('/bookings', adminController.getAllBookings);
 router.put('/bookings/:id/status', adminController.updateBookingStatus);
+router.post('/send-reminders', adminController.sendShootReminders);
 
 // Customers
 router.get('/customers', adminController.getCustomers);

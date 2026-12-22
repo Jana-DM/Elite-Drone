@@ -320,14 +320,14 @@ app.post('/api/booking/notify', protect, async (req, res) => {
     const insertRes = await db.query(`
       INSERT INTO bookings (
         booking_reference, user_id, customer_name, email, mobile, event_type,
-        service_id, event_date, event_time, event_location, complete_address,
+        service_id, event_date, end_date, event_time, event_location, complete_address,
         total_amount, payment_mode, payment_status,
         status, admin_notes
       ) VALUES (
         $1, $2, $3, $4, $5, $6,
-        $7, $8, '10:00:00', $9, $10,
-        $11, $12, $13,
-        'Pending', $14
+        $7, $8, $9, '10:00:00', $10, $11,
+        $12, $13, $14,
+        'Pending', $15
       )
       RETURNING *
     `, [
@@ -339,6 +339,7 @@ app.post('/api/booking/notify', protect, async (req, res) => {
       serviceName,
       serviceId,
       eventDate,
+      endDate,
       address.slice(0, 140),
       address,
       amount,

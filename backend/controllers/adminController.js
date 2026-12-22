@@ -1,6 +1,10 @@
+const jwt = require('jsonwebtoken');
 const db = require('../config/db');
 const { logAudit } = require('../services/auditService');
 const { createNotification } = require('../services/notificationService');
+const { sendStatusEmail } = require('../config/mailer');
+
+const JWT_SECRET = process.env.JWT_SECRET || 'elite_drone_super_secure_jwt_secret_key_2026_antigravity';
 
 // 1. Dashboard Metrics & Revenue Analytics
 exports.getMetrics = async (req, res) => {
@@ -95,7 +99,7 @@ exports.updateBookingStatus = async (req, res) => {
     const { id } = req.params;
     const { status, admin_notes, payment_status } = req.body;
 
-    const allowed = ['Pending', 'Confirmed', 'Rejected', 'Completed', 'Cancelled'];
+    const allowed = ['Pending', 'Confirmed', 'Rejected', 'Completed', 'Cancelled', 'Cancellation Requested'];
     if (status && !allowed.includes(status)) {
       return res.status(400).json({ success: false, message: 'Invalid booking status.' });
     }
@@ -124,17 +128,54 @@ exports.updateBookingStatus = async (req, res) => {
       ipAddress: req.ip,
     });
 
-    // Notify customer in-app
+    // Notify customer in-app & via email
     const targetUserId = check.rows[0].user_id;
+    const prevStatus = check.rows[0].status;
     if (targetUserId && status) {
       const notifType = status === 'Confirmed' ? 'success' : (status === 'Cancelled' || status === 'Rejected' ? 'warning' : 'info');
+      let notifTitle = `Flight Mission ${status}`;
+      let notifMsg = `Your booking ${check.rows[0].booking_reference} has been marked as ${status}.${admin_notes ? ` Note: ${admin_notes}` : ''}`;
+
+      if (prevStatus === 'Cancellation Requested' && status === 'Cancelled') {
+        notifTitle = 'Cancellation Approved';
+        notifMsg = `Admin approved your cancellation request for ${check.rows[0].booking_reference}. Your booking is now Cancelled.`;
+      } else if (prevStatus === 'Cancellation Requested' && status === 'Confirmed') {
+        notifTitle = 'Cancellation Denied';
+        notifMsg = `Admin reviewed your cancellation request for ${check.rows[0].booking_reference} and kept your booking Confirmed (not cancelled).${admin_notes ? ` Note: ${admin_notes}` : ''}`;
+      }
+
       await createNotification({
         userId: targetUserId,
-        title: `Flight Mission ${status}`,
-        message: `Your booking ${check.rows[0].booking_reference} has been marked as ${status}.${admin_notes ? ` Note: ${admin_notes}` : ''}`,
+        title: notifTitle,
+        message: notifMsg,
         type: notifType,
         actionUrl: '/dashboard.html',
       });
+
+      if (check.rows[0].email && (prevStatus === 'Cancellation Requested' || status === 'Confirmed' || status === 'Cancelled')) {
+        sendStatusEmail({
+          to: check.rows[0].email,
+          subject: `${notifTitle}: ${check.rows[0].booking_reference} - Elite Drone Service`,
+          heading: notifTitle.toUpperCase(),
+          message: notifMsg,
+          booking: updated.rows[0],
+        }).catch(() => null);
+      }
+
+      if (prevStatus === 'Cancellation Requested' || status === 'Cancelled') {
+        let adminEmail = 'elitedrones.collab@gmail.com';
+        try {
+          const emailSetting = await db.query("SELECT value FROM settings WHERE key = 'emergency_email'");
+          if (emailSetting.rows.length > 0 && emailSetting.rows[0].value) adminEmail = emailSetting.rows[0].value;
+        } catch (e) {}
+        sendStatusEmail({
+          to: adminEmail,
+          subject: `${notifTitle}: ${check.rows[0].booking_reference} (Synced)`,
+          heading: `${notifTitle.toUpperCase()} — SYNCED`,
+          message: `Action completed from Admin Panel: ${notifMsg}`,
+          booking: updated.rows[0],
+        }).catch(() => null);
+      }
     }
 
     res.json({
@@ -145,6 +186,192 @@ exports.updateBookingStatus = async (req, res) => {
   } catch (err) {
     console.error('Error updating booking status:', err);
     res.status(500).json({ success: false, message: 'Failed to update booking status' });
+  }
+};
+
+// 3b. Handle Signed Email Action Links (Approve/Deny Cancel, Confirm Reschedule)
+exports.handleEmailAction = async (req, res) => {
+  const renderHtml = (title, msg, isError = false) => `
+    <!DOCTYPE html><html><head><title>${title} - Elite Drone</title></head>
+    <body style="margin:0;background:#071426;color:#f8fafc;font-family:Arial,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px;">
+      <div style="max-width:480px;width:100%;background:#0f172a;border:1px solid ${isError ? '#ef4444' : '#0284c7'};border-radius:14px;padding:28px;text-align:center;">
+        <h2 style="color:${isError ? '#f87171' : '#38bdf8'};margin-top:0;">${title}</h2>
+        <p style="color:#cbd5e1;font-size:15px;line-height:1.6;">${msg}</p>
+        <a href="/admin.html" style="display:inline-block;margin-top:16px;padding:10px 20px;border-radius:8px;background:#0284c7;color:#fff;text-decoration:none;font-weight:bold;">Open Admin Portal</a>
+      </div>
+    </body></html>
+  `;
+
+  try {
+    const { token } = req.query;
+    if (!token) return res.status(400).send(renderHtml('Invalid Link', 'Missing action token.', true));
+
+    const decoded = jwt.verify(token, JWT_SECRET);
+    if (!decoded || decoded.purpose !== 'admin_email_action' || !decoded.bookingId) {
+      return res.status(400).send(renderHtml('Invalid Link', 'This email action link is invalid.', true));
+    }
+
+    const check = await db.query('SELECT * FROM bookings WHERE id = $1', [decoded.bookingId]);
+    if (check.rows.length === 0) {
+      return res.status(404).send(renderHtml('Not Found', 'Booking record not found.', true));
+    }
+
+    const booking = check.rows[0];
+    let nextStatus = 'Confirmed';
+    let adminNote = 'Updated via Admin Email Action.';
+    let title = 'Booking Updated';
+    let customerMsg = '';
+
+    if (decoded.action === 'approve_cancel') {
+      nextStatus = 'Cancelled';
+      adminNote = 'Cancellation approved by Admin via email.';
+      title = 'Cancellation Approved';
+      customerMsg = `Admin approved your cancellation request for ${booking.booking_reference}. Your booking is now Cancelled.`;
+    } else if (decoded.action === 'deny_cancel') {
+      nextStatus = 'Confirmed';
+      adminNote = 'Cancellation request denied by Admin via email; booking remains active.';
+      title = 'Cancellation Denied';
+      customerMsg = `Admin reviewed your cancellation request for ${booking.booking_reference} and kept your booking Confirmed (not cancelled).`;
+    } else if (decoded.action === 'confirm_reschedule') {
+      nextStatus = 'Confirmed';
+      adminNote = 'Rescheduled flight confirmed by Admin via email.';
+      title = 'Reschedule Confirmed';
+      customerMsg = `Admin confirmed your rescheduled flight for ${booking.booking_reference}.`;
+    } else if (decoded.action === 'mark_done') {
+      nextStatus = 'Completed';
+      adminNote = 'Project marked as Done by Admin via email.';
+      title = 'Project Completed';
+      customerMsg = `Your drone shoot ${booking.booking_reference} has been marked as Completed! Thank you for flying with Elite Drone Service.`;
+    } else if (decoded.action === 'mark_not_done') {
+      nextStatus = booking.status === 'Cancelled' ? 'Pending' : booking.status;
+      adminNote = 'Project marked as Not Done by Admin via email — follow-up required.';
+      title = 'Project Status Updated';
+      customerMsg = `Your drone shoot ${booking.booking_reference} is currently marked Not Done and remains scheduled for follow-up.`;
+    } else {
+      return res.status(400).send(renderHtml('Invalid Action', 'Unsupported email action.', true));
+    }
+
+    const updated = await db.query(
+      `UPDATE bookings SET status = $1, admin_notes = $2, updated_at = NOW() WHERE id = $3 RETURNING *`,
+      [nextStatus, adminNote, booking.id]
+    );
+
+    await logAudit({
+      action: 'BOOKING_STATUS_UPDATE',
+      details: `Booking ${booking.booking_reference} updated to ${nextStatus} via Admin Email (${decoded.action})`,
+      ipAddress: req.ip,
+    });
+
+    if (booking.user_id) {
+      await createNotification({
+        userId: booking.user_id,
+        title,
+        message: customerMsg,
+        type: nextStatus === 'Cancelled' ? 'warning' : 'success',
+        actionUrl: '/dashboard.html',
+      });
+    }
+
+    if (booking.email) {
+      sendStatusEmail({
+        to: booking.email,
+        subject: `${title}: ${booking.booking_reference} - Elite Drone Service`,
+        heading: title.toUpperCase(),
+        message: customerMsg,
+        booking: updated.rows[0],
+      }).catch(() => null);
+    }
+
+    let adminEmail = 'elitedrones.collab@gmail.com';
+    try {
+      const emailSetting = await db.query("SELECT value FROM settings WHERE key = 'emergency_email'");
+      if (emailSetting.rows.length > 0 && emailSetting.rows[0].value) adminEmail = emailSetting.rows[0].value;
+    } catch (e) {}
+
+    sendStatusEmail({
+      to: adminEmail,
+      subject: `${title}: ${booking.booking_reference} (Confirmed)`,
+      heading: `${title.toUpperCase()} — SYNCED`,
+      message: `${customerMsg} (Updated in both Admin Portal and Customer Account.)`,
+      booking: updated.rows[0],
+    }).catch(() => null);
+
+    return res.send(renderHtml(title, `${customerMsg}<br><br>Both Customer & Admin Gmail + Admin Portal are now synced.`));
+  } catch (err) {
+    console.error('Error handling email action:', err);
+    return res.status(400).send(renderHtml('Link Expired or Invalid', 'This email action link has expired or is invalid. Please review in the Admin Portal.', true));
+  }
+};
+
+// 3c. Send Shoot Countdown Reminders & Done/Not Done Check to Admin Gmail
+exports.sendShootReminders = async (req, res) => {
+  try {
+    const activeRes = await db.query(`
+      SELECT * FROM bookings
+      WHERE status IN ('Pending', 'Confirmed')
+      ORDER BY event_date ASC
+    `);
+
+    const activeBookings = activeRes.rows;
+    if (activeBookings.length === 0) {
+      return res.json({ success: true, count: 0, message: 'No active or upcoming shoots to remind.' });
+    }
+
+    let adminEmail = 'elitedrones.collab@gmail.com';
+    try {
+      const emailSetting = await db.query("SELECT value FROM settings WHERE key = 'emergency_email'");
+      if (emailSetting.rows.length > 0 && emailSetting.rows[0].value) adminEmail = emailSetting.rows[0].value;
+    } catch (e) {}
+
+    const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayMs = new Date(`${todayStr}T00:00:00Z`).getTime();
+
+    const rowsHtml = activeBookings.map(b => {
+      const startStr = new Date(b.event_date).toISOString().slice(0, 10);
+      let endStr = b.end_date ? new Date(b.end_date).toISOString().slice(0, 10) : null;
+      if (!endStr && b.admin_notes) {
+        const m = b.admin_notes.match(/End Date:\s*(\d{4}-\d{2}-\d{2})/);
+        if (m) endStr = m[1];
+      }
+      if (!endStr) endStr = startStr;
+
+      const startMs = new Date(`${startStr}T00:00:00Z`).getTime();
+      const daysUntilStart = Math.round((startMs - todayMs) / (1000 * 60 * 60 * 24));
+      const reminderLabel = daysUntilStart > 0
+        ? `⏳ ${daysUntilStart} day(s) left until shoot (${startStr} to ${endStr})`
+        : (todayStr <= endStr ? `🚁 Shoot Active (${startStr} to ${endStr})` : `✅ Shoot Ended (${endStr}) — Mark Done?`);
+
+      const doneToken = jwt.sign({ bookingId: b.id, action: 'mark_done', purpose: 'admin_email_action' }, JWT_SECRET, { expiresIn: '7d' });
+      const notDoneToken = jwt.sign({ bookingId: b.id, action: 'mark_not_done', purpose: 'admin_email_action' }, JWT_SECRET, { expiresIn: '7d' });
+
+      return `
+        <div style="background: rgba(255,255,255,0.05); border: 1px solid rgba(56,189,248,0.25); border-radius: 8px; padding: 12px; margin-bottom: 10px;">
+          <div style="font-weight: bold; color: #38bdf8;">${b.booking_reference} • ${b.customer_name} (${b.mobile || 'N/A'})</div>
+          <div style="font-size: 13px; color: #e2e8f0; margin: 4px 0;">${reminderLabel}</div>
+          <div style="margin-top: 8px;">
+            <a href="${baseUrl}/api/admin/email-action?token=${encodeURIComponent(doneToken)}" style="display:inline-block;padding:6px 12px;border-radius:6px;background:#16a34a;color:#fff;text-decoration:none;font-size:12px;font-weight:bold;margin-right:6px;">✓ Project Done</a>
+            <a href="${baseUrl}/api/admin/email-action?token=${encodeURIComponent(notDoneToken)}" style="display:inline-block;padding:6px 12px;border-radius:6px;background:#dc2626;color:#fff;text-decoration:none;font-size:12px;font-weight:bold;">✕ Not Done</a>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    await sendStatusEmail({
+      to: adminEmail,
+      subject: `Daily Shoot Reminders (${activeBookings.length} Active) - Elite Drone Service`,
+      heading: 'SHOOT REMINDERS & PROJECT COMPLETION',
+      message: `You have <strong>${activeBookings.length}</strong> active/upcoming shoot(s). Mark projects Done or Not Done directly below:${rowsHtml}`,
+    });
+
+    return res.json({
+      success: true,
+      count: activeBookings.length,
+      message: `Reminder email for ${activeBookings.length} shoot(s) dispatched to ${adminEmail}!`,
+    });
+  } catch (err) {
+    console.error('Error sending shoot reminders:', err);
+    return res.status(500).json({ success: false, message: 'Failed to send shoot reminders.' });
   }
 };
 
@@ -336,8 +563,8 @@ exports.getSettings = async (req, res) => {
         baseRate: Number(settingsMap.base_rate || 1999),
         cinematicSurcharge: Number(settingsMap.cinematic_surcharge || 999),
         rushPermitFee: Number(settingsMap.rush_permit_fee || 1499),
-        contactEmail: settingsMap.emergency_email || 'support@elitedrone.com',
-        supportPhone: settingsMap.support_hotline || '+91 98765 43210',
+        contactEmail: settingsMap.emergency_email || 'elitedrones.collab@gmail.com',
+        supportPhone: settingsMap.support_hotline || '+91 8148071757',
         dgcaCompliant: true,
         maxFlightRadiusKm: 50,
         activeFleetSize: 8,

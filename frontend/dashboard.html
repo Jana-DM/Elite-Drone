@@ -87,17 +87,45 @@
       color: var(--primary-light);
     }
     .customer-content-area {
-      padding: 2.25rem 2.75rem;
-      overflow-y: auto;
-      max-height: 100vh;
+      padding: 2rem 2.5rem;
+      min-width: 0;
     }
     .customer-top-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 1rem;
       margin-bottom: 2rem;
       padding-bottom: 1.25rem;
       border-bottom: 1px solid var(--border-subtle);
+    }
+    .customer-content-area .stat-cards-grid {
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)) !important;
+      gap: 1.15rem !important;
+    }
+    .customer-content-area .bookings-panel {
+      border-radius: 14px;
+      padding: 1.5rem 1.75rem;
+    }
+    .customer-content-area .panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-bottom: 1.25rem;
+    }
+    .customer-content-area .dash-table th,
+    .customer-content-area .dash-table td {
+      padding: 0.9rem 1rem;
+      vertical-align: middle;
+    }
+    .status-badge.status-Cancellation {
+      background: rgba(245, 158, 11, 0.18);
+      border: 1px solid rgba(245, 158, 11, 0.5);
+      color: #fbbf24;
+      white-space: nowrap;
     }
     .tab-section {
       display: none;
@@ -616,7 +644,7 @@
             <div style="background: rgba(255,255,255,0.03); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 1.25rem; text-align: center;">
               <div style="font-size: 2rem; margin-bottom: 0.5rem;">📞</div>
               <h4 style="color: #fff; margin-bottom: 0.25rem;">Phone Hotline</h4>
-              <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.75rem;">+91 98765 43210</p>
+              <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.75rem;">+91 8148071757</p>
               <a href="tel:+919876543210" class="btn btn-secondary btn-sm">Call Controller →</a>
             </div>
           </div>
@@ -692,6 +720,19 @@
             </div>
           </div>
           <button id="btn-submit-reschedule" class="btn btn-primary btn-sm">Confirm Reschedule Request</button>
+        </div>
+
+        <!-- Inline Cancel Reason Form -->
+        <div id="cancel-form-box" style="display: none; margin-top: 1.25rem; border-top: 1px dashed rgba(239,68,68,0.35); padding-top: 1.25rem;">
+          <h4 style="color: #f87171; margin-bottom: 0.65rem;">Confirm Flight Cancellation</h4>
+          <div style="margin-bottom: 0.85rem;">
+            <label class="form-label" for="cancel-reason-input">Cancellation Reason</label>
+            <input type="text" id="cancel-reason-input" class="form-control" placeholder="e.g. Event date changed / Venue issue" style="background: #0c1220;">
+          </div>
+          <div style="display: flex; gap: 0.65rem;">
+            <button id="btn-confirm-cancel" class="btn btn-secondary btn-sm" style="border-color: rgba(239,68,68,0.6); color: #f87171;">Confirm Cancel</button>
+            <button id="btn-dismiss-cancel" class="btn btn-secondary btn-sm">Keep Booking</button>
+          </div>
         </div>
       </div>
     </div>
@@ -774,70 +815,111 @@
         });
       });
 
-      // Load initial customer bookings
-      await loadUserBookings();
-      await loadUserPayments();
-
-      // Modal close listener
+      // Modal close, Cancel & Reschedule listeners (attached immediately before async fetches)
       const modal = document.getElementById('booking-modal');
-      document.getElementById('modal-close').addEventListener('click', () => {
-        modal.classList.remove('active');
-      });
-      modal.addEventListener('click', (e) => {
-        if (e.target === modal) modal.classList.remove('active');
-      });
+      const modalCloseBtn = document.getElementById('modal-close');
+      if (modalCloseBtn && modal) {
+        modalCloseBtn.addEventListener('click', () => {
+          modal.classList.remove('active');
+        });
+      }
+      if (modal) {
+        modal.addEventListener('click', (e) => {
+          if (e.target === modal) modal.classList.remove('active');
+        });
+      }
 
-      // Cancel button in modal
-      document.getElementById('btn-cancel-booking').addEventListener('click', async () => {
-        if (!currentModalBooking) return;
-        const confirmReason = prompt('Please enter the reason for flight cancellation:');
-        if (confirmReason === null) return;
+      // Toggle inline cancel box
+      const btnCancelBooking = document.getElementById('btn-cancel-booking');
+      const cancelBox = document.getElementById('cancel-form-box');
+      const rescheduleBox = document.getElementById('reschedule-form-box');
 
-        try {
-          const res = await API.put(`/api/bookings/${currentModalBooking.id}/cancel`, {
-            cancellation_reason: confirmReason || 'Cancelled by client'
-          });
-          if (res.success) {
-            showToast('Booking cancelled successfully.', 'success');
-            modal.classList.remove('active');
-            await loadUserBookings();
+      if (btnCancelBooking && cancelBox) {
+        btnCancelBooking.addEventListener('click', () => {
+          if (rescheduleBox) rescheduleBox.style.display = 'none';
+          cancelBox.style.display = cancelBox.style.display === 'none' ? 'block' : 'none';
+          const reasonEl = document.getElementById('cancel-reason-input');
+          if (cancelBox.style.display === 'block' && reasonEl) reasonEl.focus();
+        });
+      }
+
+      const btnDismissCancel = document.getElementById('btn-dismiss-cancel');
+      if (btnDismissCancel && cancelBox) {
+        btnDismissCancel.addEventListener('click', () => {
+          cancelBox.style.display = 'none';
+        });
+      }
+
+      const btnConfirmCancel = document.getElementById('btn-confirm-cancel');
+      if (btnConfirmCancel) {
+        btnConfirmCancel.addEventListener('click', async () => {
+          if (!currentModalBooking) return;
+          const reasonInput = document.getElementById('cancel-reason-input');
+          const confirmReason = reasonInput ? reasonInput.value.trim() : '';
+
+          try {
+            const res = await API.put(`/api/bookings/${currentModalBooking.id}/cancel`, {
+              cancellation_reason: confirmReason || 'Cancelled by client'
+            });
+            if (res.success) {
+              showToast(res.message || 'Your cancellation request has been sent to the Admin. Please wait a moment while Admin reviews it.', 'success');
+              if (cancelBox) cancelBox.style.display = 'none';
+              if (modal) modal.classList.remove('active');
+              await loadUserBookings();
+            }
+          } catch (err) {
+            showToast(err.message || 'Failed to cancel booking.', 'error');
           }
-        } catch (err) {
-          showToast(err.message || 'Failed to cancel booking.', 'error');
-        }
-      });
+        });
+      }
 
       // Toggle inline reschedule box
-      document.getElementById('btn-open-reschedule').addEventListener('click', () => {
-        const box = document.getElementById('reschedule-form-box');
-        box.style.display = box.style.display === 'none' ? 'block' : 'none';
-      });
+      const btnOpenReschedule = document.getElementById('btn-open-reschedule');
+      if (btnOpenReschedule && rescheduleBox) {
+        btnOpenReschedule.addEventListener('click', () => {
+          if (cancelBox) cancelBox.style.display = 'none';
+          rescheduleBox.style.display = rescheduleBox.style.display === 'none' ? 'block' : 'none';
+          const dateEl = document.getElementById('reschedule-date');
+          if (dateEl) {
+            dateEl.min = new Date().toISOString().split('T')[0];
+            if (rescheduleBox.style.display === 'block') dateEl.focus();
+          }
+        });
+      }
 
       // Submit Reschedule Request
-      document.getElementById('btn-submit-reschedule').addEventListener('click', async () => {
-        if (!currentModalBooking) return;
-        const newDate = document.getElementById('reschedule-date').value;
-        const newTime = document.getElementById('reschedule-time').value;
+      const btnSubmitReschedule = document.getElementById('btn-submit-reschedule');
+      if (btnSubmitReschedule) {
+        btnSubmitReschedule.addEventListener('click', async () => {
+          if (!currentModalBooking) return;
+          const newDate = document.getElementById('reschedule-date').value;
+          const newTime = document.getElementById('reschedule-time').value;
 
-        if (!newDate) {
-          showToast('Please pick a new date.', 'error');
-          return;
-        }
-
-        try {
-          const res = await API.put(`/api/bookings/${currentModalBooking.id}/reschedule`, {
-            event_date: newDate,
-            event_time: newTime
-          });
-          if (res.success) {
-            showToast(res.message, 'success');
-            modal.classList.remove('active');
-            await loadUserBookings();
+          if (!newDate) {
+            showToast('Please pick a new date.', 'error');
+            return;
           }
-        } catch (err) {
-          showToast(err.message || 'Failed to reschedule flight', 'error');
-        }
-      });
+
+          try {
+            const res = await API.put(`/api/bookings/${currentModalBooking.id}/reschedule`, {
+              event_date: newDate,
+              event_time: newTime
+            });
+            if (res.success) {
+              showToast(res.message, 'success');
+              if (rescheduleBox) rescheduleBox.style.display = 'none';
+              if (modal) modal.classList.remove('active');
+              await loadUserBookings();
+            }
+          } catch (err) {
+            showToast(err.message || 'Failed to reschedule flight', 'error');
+          }
+        });
+      }
+
+      // Load initial customer bookings & payments
+      await loadUserBookings();
+      await loadUserPayments();
 
       // Customer Status Filter Buttons
       document.querySelectorAll('[data-cust-status]').forEach(btn => {
@@ -1198,10 +1280,16 @@
       // Hide/Show actions based on status
       const actionRow = document.getElementById('modal-action-row');
       document.getElementById('reschedule-form-box').style.display = 'none';
+      const cancelBoxEl = document.getElementById('cancel-form-box');
+      if (cancelBoxEl) cancelBoxEl.style.display = 'none';
       if (b.status === 'Pending' || b.status === 'Confirmed') {
         actionRow.style.display = 'flex';
       } else {
         actionRow.style.display = 'none';
+        if (b.status === 'Cancellation Requested') {
+          notesRow.style.display = 'block';
+          document.getElementById('modal-admin-notes').innerHTML = '<span style="color: #fbbf24;">⏳ Your cancellation request has been sent to the Admin. Please wait a moment while Admin reviews it.</span>';
+        }
       }
 
       modal.classList.add('active');

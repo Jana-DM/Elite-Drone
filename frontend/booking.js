@@ -10,7 +10,7 @@
 
 const OWNER_UPI_ID = "hariharihari28163-3@okaxis";
 const OWNER_NAME = "Elite Drone Service";
-const ADMIN_WHATSAPP_NUMBER = "919384163713";
+const ADMIN_WHATSAPP_NUMBER = "918148071757";
 const RATE_PER_DAY = 1999;
 const OTP_DURATION = 90;
 
@@ -335,65 +335,84 @@ if (otherEventInput) {
    START DATE
 ============================================================ */
 
+function handleStartDateValidation() {
+    if (!startDateInput) return false;
+    const startDate = startDateInput.value;
+    const today = getTodayString();
+
+    if (!startDate || startDate < today) {
+        showError(errors.startDate, "Please select a valid date from today onwards");
+        if (daysInput) daysInput.value = "";
+        if (amountBox) amountBox.textContent = "₹0";
+        if (paymentAmount) paymentAmount.textContent = "₹0";
+        return false;
+    }
+
+    clearError(errors.startDate);
+
+    if (endDateInput) {
+        endDateInput.min = startDate;
+        if (endDateInput.value && endDateInput.value < startDate) {
+            showError(errors.endDate, "End date must be on or after start date");
+        } else if (endDateInput.value) {
+            clearError(errors.endDate);
+        }
+    }
+
+    calculateDays();
+
+    const selectedPayment = document.querySelector('input[name="paymentMethod"]:checked');
+    if (selectedPayment && selectedPayment.value === "online") {
+        createPaymentOrder();
+    }
+    saveBookingData();
+    return true;
+}
+
 if (startDateInput) {
-    startDateInput.addEventListener("change", function () {
-        const startDate = startDateInput.value;
-
-        if (!startDate || startDate < getTodayString()) {
-            showError(errors.startDate, "Please select a valid date from today onwards");
-            return;
-        }
-
-        clearError(errors.startDate);
-
-        if (endDateInput) {
-            endDateInput.min = startDate;
-            if (endDateInput.value && endDateInput.value < startDate) {
-                endDateInput.value = "";
-                if (daysInput) daysInput.value = "";
-                if (amountBox) amountBox.textContent = "₹0";
-                if (paymentAmount) paymentAmount.textContent = "₹0";
-            }
-        }
-
-        calculateDays();
-
-        const selectedPayment = document.querySelector('input[name="paymentMethod"]:checked');
-        if (selectedPayment && selectedPayment.value === "online") {
-            createPaymentOrder();
-        }
-        saveBookingData();
-    });
+    startDateInput.addEventListener("change", handleStartDateValidation);
+    startDateInput.addEventListener("input", handleStartDateValidation);
 }
 
 /* ============================================================
    END DATE
 ============================================================ */
 
+function handleEndDateValidation() {
+    if (!endDateInput) return false;
+    const startDate = startDateInput ? startDateInput.value : "";
+    const endDate = endDateInput.value;
+
+    if (!endDate || endDate < getTodayString()) {
+        showError(errors.endDate, "Please select a valid end date");
+        if (daysInput) daysInput.value = "";
+        if (amountBox) amountBox.textContent = "₹0";
+        if (paymentAmount) paymentAmount.textContent = "₹0";
+        return false;
+    }
+
+    if (startDate && endDate < startDate) {
+        showError(errors.endDate, "End date must be on or after start date");
+        if (daysInput) daysInput.value = "";
+        if (amountBox) amountBox.textContent = "₹0";
+        if (paymentAmount) paymentAmount.textContent = "₹0";
+        return false;
+    }
+
+    clearError(errors.endDate);
+    calculateDays();
+
+    const selectedPayment = document.querySelector('input[name="paymentMethod"]:checked');
+    if (selectedPayment && selectedPayment.value === "online") {
+        createPaymentOrder();
+    }
+    saveBookingData();
+    return true;
+}
+
 if (endDateInput) {
-    endDateInput.addEventListener("change", function () {
-        const startDate = startDateInput ? startDateInput.value : "";
-        const endDate = endDateInput.value;
-
-        if (!endDate || endDate < getTodayString()) {
-            showError(errors.endDate, "Please select a valid end date");
-            return;
-        }
-
-        if (startDate && endDate < startDate) {
-            showError(errors.endDate, "End date must be on or after start date");
-            return;
-        }
-
-        clearError(errors.endDate);
-        calculateDays();
-
-        const selectedPayment = document.querySelector('input[name="paymentMethod"]:checked');
-        if (selectedPayment && selectedPayment.value === "online") {
-            createPaymentOrder();
-        }
-        saveBookingData();
-    });
+    endDateInput.addEventListener("change", handleEndDateValidation);
+    endDateInput.addEventListener("input", handleEndDateValidation);
 }
 
 /* ============================================================
@@ -407,6 +426,22 @@ function calculateDays() {
     const endValue = endDateInput.value;
 
     if (!startValue || !endValue) {
+        if (daysInput) daysInput.value = "";
+        if (amountBox) amountBox.textContent = "₹0";
+        if (paymentAmount) paymentAmount.textContent = "₹0";
+        return;
+    }
+
+    const today = getTodayString();
+    if (startValue < today) {
+        showError(errors.startDate, "Please select a valid date from today onwards");
+        if (daysInput) daysInput.value = "";
+        if (amountBox) amountBox.textContent = "₹0";
+        if (paymentAmount) paymentAmount.textContent = "₹0";
+        return;
+    }
+    if (endValue < today || endValue < startValue) {
+        showError(errors.endDate, endValue < startValue ? "End date must be on or after start date" : "Please select a valid end date");
         if (daysInput) daysInput.value = "";
         if (amountBox) amountBox.textContent = "₹0";
         if (paymentAmount) paymentAmount.textContent = "₹0";
@@ -1422,7 +1457,7 @@ async function generateBookingPdf(booking, { download = true } = {}) {
         doc.setTextColor(226, 232, 240);
         doc.setFont("helvetica", "normal");
         doc.setFontSize(9.5);
-        doc.text("WhatsApp Support: +91 9384163713  |  Email: support@elitedrone.com", pageW / 2, 770, { align: "center" });
+        doc.text("WhatsApp Support: +91 8148071757  |  Email: elitedrones.collab@gmail.com", pageW / 2, 770, { align: "center" });
         doc.setTextColor(148, 163, 184);
         doc.setFontSize(8.5);
         doc.text("DGCA Compliant Commercial Aerial Cinematography • Please share this PDF on WhatsApp", pageW / 2, 790, { align: "center" });
@@ -1633,18 +1668,6 @@ function loadWelcomeUser() {
     if (welcomeMessage && displayName) {
         welcomeMessage.textContent = `Hello, ${displayName} 👋`;
     }
-
-    // Autofill user details if inputs are empty
-    if (nameInput && !nameInput.value && displayName) {
-        nameInput.value = displayName;
-    }
-    if (bookingMobileInput && !bookingMobileInput.value && user.mobile) {
-        bookingMobileInput.value = String(user.mobile).replace(/\D/g, "").slice(-10);
-    }
-    if (mobileInput && !mobileInput.value && (user.email || user.mobile)) {
-        mobileInput.value = user.email || user.mobile || "";
-        if (otpDestDisplay && user.email) otpDestDisplay.textContent = user.email;
-    }
 }
 
 /* ============================================================
@@ -1715,7 +1738,14 @@ async function sendOwnerNotification(bookingData) {
 ============================================================ */
 
 document.addEventListener("DOMContentLoaded", function () {
-    loadBookingData();
+    // Always start with a completely clear, fresh booking form on every visit
+    localStorage.removeItem("eliteDroneBookingForm");
+    if (bookingForm) bookingForm.reset();
+    if (onlinePaymentSection) onlinePaymentSection.classList.add("hidden");
+    if (offlinePaymentSection) offlinePaymentSection.classList.add("hidden");
+    if (otherEventGroup) otherEventGroup.classList.add("hidden");
+    if (otpDestDisplay) otpDestDisplay.textContent = "Enter your email above";
+
     loadWelcomeUser();
     calculateDays();
 });

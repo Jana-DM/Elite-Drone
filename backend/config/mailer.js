@@ -132,8 +132,59 @@ async function sendBookingPdfEmail({ to, booking, pdfBase64, filename }) {
   }
 }
 
+async function sendStatusEmail({ to, subject, heading, message, booking = {}, actionButtons = [] }) {
+  if (!to || !transporter) {
+    return { success: false, method: 'skipped' };
+  }
+
+  const buttonsHtml = Array.isArray(actionButtons) && actionButtons.length > 0
+    ? `<div style="margin-top: 18px; text-align: center;">
+        ${actionButtons.map(btn => `
+          <a href="${btn.url}" style="display: inline-block; margin: 6px 8px; padding: 11px 20px; border-radius: 8px; background: ${btn.color || '#0284c7'}; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 13px;">
+            ${btn.label}
+          </a>
+        `).join('')}
+      </div>`
+    : '';
+
+  const mailOptions = {
+    from: `"${process.env.FROM_NAME || 'Elite Drone Service'}" <${process.env.FROM_EMAIL || emailUser || 'elitedrones.collab@gmail.com'}>`,
+    to,
+    subject,
+    html: `
+      <div style="font-family: 'Helvetica Neue', Arial, sans-serif; background-color: #071426; color: #f8fafc; padding: 24px; border-radius: 12px; max-width: 580px; margin: auto; border: 1px solid #0284c7;">
+        <h2 style="color: #38bdf8; margin-top: 0;">${heading}</h2>
+        <p style="color: #cbd5e1; font-size: 14px; line-height: 1.6;">${message}</p>
+        ${booking.booking_reference ? `
+          <div style="background: rgba(255,255,255,0.05); border-radius: 8px; padding: 14px; font-size: 13px; color: #e2e8f0; line-height: 1.7; margin-top: 12px;">
+            <div><strong>Booking Ref:</strong> ${booking.booking_reference}</div>
+            ${booking.customer_name ? `<div><strong>Customer:</strong> ${booking.customer_name}</div>` : ''}
+            ${booking.mobile ? `<div><strong>Mobile:</strong> ${booking.mobile}</div>` : ''}
+            ${booking.email ? `<div><strong>Email:</strong> ${booking.email}</div>` : ''}
+            ${booking.event_type ? `<div><strong>Event:</strong> ${booking.event_type}</div>` : ''}
+            ${booking.event_date ? `<div><strong>Date:</strong> ${new Date(booking.event_date).toLocaleDateString('en-IN')}</div>` : ''}
+            ${booking.cancellation_reason ? `<div><strong>Reason:</strong> ${booking.cancellation_reason}</div>` : ''}
+          </div>
+        ` : ''}
+        ${buttonsHtml}
+        <p style="color: #94a3b8; font-size: 12px; margin-top: 18px;">Stay Connected with Elite Drone • +91 8148071757 • elitedrones.collab@gmail.com</p>
+      </div>
+    `,
+  };
+
+  try {
+    await transporter.sendMail(mailOptions);
+    console.log(`✉️ Status email dispatched via SMTP to ${to}`);
+    return { success: true, method: 'smtp' };
+  } catch (err) {
+    console.error(`❌ Failed to send status email to ${to}:`, err.message);
+    return { success: false, error: err.message };
+  }
+}
+
 module.exports = {
   transporter,
   sendEmailOtp,
   sendBookingPdfEmail,
+  sendStatusEmail,
 };

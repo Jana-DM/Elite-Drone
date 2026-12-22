@@ -1,6 +1,16 @@
+const jwt = require('jsonwebtoken');
 const db = require('../config/db');
 const { logAudit } = require('../services/auditService');
 const { createNotification } = require('../services/notificationService');
+const { sendStatusEmail } = require('../config/mailer');
+
+const JWT_SECRET = process.env.JWT_SECRET || 'elite_drone_super_secure_jwt_secret_key_2026_antigravity';
+
+function buildAdminActionUrl(req, bookingId, action) {
+  const token = jwt.sign({ bookingId, action, purpose: 'admin_email_action' }, JWT_SECRET, { expiresIn: '7d' });
+  const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+  return `${baseUrl}/api/admin/email-action?token=${encodeURIComponent(token)}`;
+}
 
 // Helper to generate unique booking reference: ELD-YYYYMMDD-XXXX
 function generateBookingReference() {
@@ -218,32 +228,59 @@ exports.cancelBooking = async (req, res) => {
       return res.status(400).json({ success: false, message: 'This booking is already cancelled.' });
     }
 
+    if (booking.status === 'Cancellation Requested') {
+      return res.status(400).json({ success: false, message: 'Your cancellation request is already sent to Admin. Please wait for review.' });
+    }
+
+    const reasonText = (cancellation_reason && String(cancellation_reason).trim()) || 'Cancelled by customer';
+
     await db.query(
       `UPDATE bookings 
-       SET status = 'Cancelled', cancellation_reason = $1, updated_at = NOW() 
+       SET status = 'Cancellation Requested', cancellation_reason = $1, updated_at = NOW() 
        WHERE id = $2`,
-      [cancellation_reason || 'Cancelled by customer', id]
+      [reasonText, id]
     );
 
     // Record audit log
     await logAudit({
       userId,
-      action: 'BOOKING_CANCELLED',
-      details: `Booking ${booking.booking_reference} cancelled. Reason: ${cancellation_reason || 'Customer request'}`,
+      action: 'BOOKING_CANCELLATION_REQUESTED',
+      details: `Cancellation requested for ${booking.booking_reference}. Reason: ${reasonText}`,
       ipAddress: req.ip,
     });
 
     await createNotification({
       userId,
-      title: 'Booking Cancelled',
-      message: `Your booking (${booking.booking_reference}) was marked as cancelled.`,
-      type: 'warning',
+      title: 'Cancellation Request Sent',
+      message: `Your cancellation request for ${booking.booking_reference} has been sent to the Admin. Please wait a moment while Admin reviews it.`,
+      type: 'info',
       actionUrl: '/dashboard.html',
     });
 
+    // Notify Admin Gmail asynchronously
+    let adminEmail = 'elitedrones.collab@gmail.com';
+    try {
+      const emailSetting = await db.query("SELECT value FROM settings WHERE key = 'emergency_email'");
+      if (emailSetting.rows.length > 0 && emailSetting.rows[0].value) {
+        adminEmail = emailSetting.rows[0].value;
+      }
+    } catch (e) {}
+
+    sendStatusEmail({
+      to: adminEmail,
+      subject: `Cancellation Request: ${booking.booking_reference} - Elite Drone Service`,
+      heading: 'BOOKING CANCELLATION REQUESTED',
+      message: 'A client has requested to cancel their booking. Click below to Approve or Deny directly from email, or review in the Admin Panel:',
+      booking: { ...booking, cancellation_reason: reasonText },
+      actionButtons: [
+        { label: '✓ Approve Cancel', url: buildAdminActionUrl(req, booking.id, 'approve_cancel'), color: '#dc2626' },
+        { label: '✕ Deny Cancel (Keep Active)', url: buildAdminActionUrl(req, booking.id, 'deny_cancel'), color: '#16a34a' },
+      ],
+    }).catch(() => null);
+
     return res.json({
       success: true,
-      message: `Booking ${booking.booking_reference} has been cancelled successfully.`,
+      message: 'Your cancellation request has been sent to the Admin. Please wait a moment while Admin reviews it.',
     });
   } catch (err) {
     console.error('Error cancelling booking:', err);
@@ -302,6 +339,26 @@ exports.rescheduleBooking = async (req, res) => {
       type: 'info',
       actionUrl: '/dashboard.html',
     });
+
+    // Notify Admin Gmail asynchronously with quick Confirm Reschedule button
+    let adminEmail = 'elitedrones.collab@gmail.com';
+    try {
+      const emailSetting = await db.query("SELECT value FROM settings WHERE key = 'emergency_email'");
+      if (emailSetting.rows.length > 0 && emailSetting.rows[0].value) {
+        adminEmail = emailSetting.rows[0].value;
+      }
+    } catch (e) {}
+
+    sendStatusEmail({
+      to: adminEmail,
+      subject: `Flight Rescheduled: ${booking.booking_reference} - Elite Drone Service`,
+      heading: 'FLIGHT RESCHEDULE REQUESTED',
+      message: `Client rescheduled booking ${booking.booking_reference} to ${event_date}${event_time ? ` at ${event_time}` : ''}. Click below to confirm or review in Admin Panel:`,
+      booking: { ...booking, event_date },
+      actionButtons: [
+        { label: '✓ Confirm Reschedule', url: buildAdminActionUrl(req, booking.id, 'confirm_reschedule'), color: '#0284c7' },
+      ],
+    }).catch(() => null);
 
     return res.json({
       success: true,

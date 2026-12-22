@@ -36,8 +36,8 @@ async function updateSchema() {
   // Seed default settings
   const defaultSettings = [
     ['upi_id', 'hariharihari28163-3@okaxis', 'Central UPI ID for customer QR payments'],
-    ['support_hotline', '+91 98765 43210', 'Primary customer flight operations hotline'],
-    ['emergency_email', 'support@elitedrone.com', 'Official emergency and inquiry email'],
+    ['support_hotline', '+91 8148071757', 'Primary customer flight operations hotline'],
+    ['emergency_email', 'elitedrones.collab@gmail.com', 'Official emergency and inquiry email'],
     ['base_rate', '1999', 'Standard 1-Day commercial drone shoot base rate'],
     ['cinematic_surcharge', '999', '60fps ProRes + RAW Log grading surcharge'],
     ['rush_permit_fee', '1499', 'Expedited Digital Sky clearance permit fee'],

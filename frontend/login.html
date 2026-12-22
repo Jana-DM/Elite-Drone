@@ -1104,56 +1104,68 @@
       }
       window.handleGoogleCredentialResponse = handleGoogleCredentialResponse;
 
-      // Initialize Google One Tap if configured
+      // Show ONLY ONE One-Tap popup (prefer Google's native One-Tap; remember dismissal so it doesn't reappear)
+      const oneTapDismissed = sessionStorage.getItem('elite_drone_onetap_dismissed') === '1';
+      const oneTapCard = document.getElementById('google-one-tap-card');
+
+      function showFallbackOneTapCard() {
+        if (oneTapDismissed) return;
+        let lastUser = null;
+        try {
+          const storedLast = localStorage.getItem('elite_drone_last_user');
+          if (storedLast) lastUser = JSON.parse(storedLast);
+        } catch (e) {}
+
+        if (lastUser && (lastUser.email || lastUser.username)) {
+          const displayName = lastUser.full_name || lastUser.username || 'Customer';
+          const firstName = displayName.split(' ')[0];
+
+          const oneTapAvatar = document.getElementById('one-tap-avatar');
+          if (lastUser.avatar_url) {
+            oneTapAvatar.innerHTML = `<img src="${lastUser.avatar_url}" alt="${displayName}">`;
+          } else {
+            oneTapAvatar.textContent = firstName.charAt(0).toUpperCase();
+          }
+          document.getElementById('one-tap-name').textContent = displayName.toUpperCase();
+          document.getElementById('one-tap-email').textContent = lastUser.email || `${lastUser.username}@gmail.com`;
+          document.getElementById('btn-one-tap-continue').textContent = `Continue as ${displayName}`;
+          if (oneTapCard) oneTapCard.style.display = 'block';
+
+          document.getElementById('btn-one-tap-continue').addEventListener('click', () => {
+            document.getElementById('login_identifier').value = lastUser.email || lastUser.username;
+            pwdInput.focus();
+            pwdInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            showToast(`Please enter password for ${firstName} to sign in.`, 'info');
+          });
+
+          document.getElementById('one-tap-close-btn').addEventListener('click', () => {
+            if (oneTapCard) oneTapCard.style.display = 'none';
+            sessionStorage.setItem('elite_drone_onetap_dismissed', '1');
+          });
+        }
+      }
+
       API.get('/api/auth/google?from=login').then(cfg => {
         if (cfg && cfg.configured && cfg.clientId && window.google && google.accounts && google.accounts.id) {
+          if (oneTapCard) oneTapCard.style.display = 'none';
+          if (oneTapDismissed) return;
           google.accounts.id.initialize({
             client_id: cfg.clientId,
             callback: handleGoogleCredentialResponse,
             auto_select: false,
-            cancel_on_tap_outside: false,
+            cancel_on_tap_outside: true,
           });
-          google.accounts.id.prompt();
-        }
-      }).catch(() => null);
-
-      // Check for previously logged in user (Client Re-login experience)
-      let lastUser = null;
-      try {
-        const storedLast = localStorage.getItem('elite_drone_last_user');
-        if (storedLast) lastUser = JSON.parse(storedLast);
-      } catch (e) {}
-
-      const oneTapCard = document.getElementById('google-one-tap-card');
-
-      if (lastUser && (lastUser.email || lastUser.username)) {
-        const displayName = lastUser.full_name || lastUser.username || 'Customer';
-        const firstName = displayName.split(' ')[0];
-
-        // Populate and show Top-Right Floating Google One Tap Card
-        const oneTapAvatar = document.getElementById('one-tap-avatar');
-        if (lastUser.avatar_url) {
-          oneTapAvatar.innerHTML = `<img src="${lastUser.avatar_url}" alt="${displayName}">`;
+          google.accounts.id.prompt((notification) => {
+            if (notification && notification.isDismissedMoment && notification.isDismissedMoment()) {
+              sessionStorage.setItem('elite_drone_onetap_dismissed', '1');
+            }
+          });
         } else {
-          oneTapAvatar.textContent = firstName.charAt(0).toUpperCase();
+          showFallbackOneTapCard();
         }
-        document.getElementById('one-tap-name').textContent = displayName.toUpperCase();
-        document.getElementById('one-tap-email').textContent = lastUser.email || `${lastUser.username}@gmail.com`;
-        document.getElementById('btn-one-tap-continue').textContent = `Continue as ${displayName}`;
-        if (oneTapCard) oneTapCard.style.display = 'block';
-
-        // Button events
-        document.getElementById('btn-one-tap-continue').addEventListener('click', () => {
-          document.getElementById('login_identifier').value = lastUser.email || lastUser.username;
-          pwdInput.focus();
-          pwdInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          showToast(`Please enter password for ${firstName} to sign in.`, 'info');
-        });
-
-        document.getElementById('one-tap-close-btn').addEventListener('click', () => {
-          if (oneTapCard) oneTapCard.style.display = 'none';
-        });
-      }
+      }).catch(() => {
+        showFallbackOneTapCard();
+      });
 
       // Real Forgot Password Interactive Modal Flow (with Resend OTP & Expiry Countdown)
       const fpModal = document.getElementById('forgot-password-modal');

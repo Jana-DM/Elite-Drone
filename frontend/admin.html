@@ -63,17 +63,39 @@
       color: var(--primary-light);
     }
     .admin-content-area {
-      padding: 2.25rem 2.75rem;
-      overflow-y: auto;
-      max-height: 100vh;
+      padding: 2rem 2.5rem;
+      min-width: 0;
     }
     .admin-top-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 1rem;
       margin-bottom: 2rem;
       padding-bottom: 1.25rem;
       border-bottom: 1px solid var(--border-subtle);
+    }
+    .admin-content-area .stat-cards-grid {
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)) !important;
+      gap: 1.15rem !important;
+    }
+    .admin-content-area .bookings-panel {
+      border-radius: 14px;
+      padding: 1.5rem 1.75rem;
+    }
+    .admin-content-area .panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-bottom: 1.25rem;
+    }
+    .admin-content-area .dash-table th,
+    .admin-content-area .dash-table td {
+      padding: 0.9rem 1rem;
+      vertical-align: middle;
     }
     .tab-section {
       display: none;
@@ -109,13 +131,15 @@
     }
     .badge-pill-status {
       display: inline-block;
-      padding: 0.25rem 0.65rem;
+      padding: 0.28rem 0.7rem;
       border-radius: var(--radius-full);
-      font-size: 0.75rem;
+      font-size: 0.72rem;
       font-weight: 700;
       text-transform: uppercase;
+      white-space: nowrap;
     }
     .badge-Pending { background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.4); color: #fbbf24; }
+    .badge-Cancellation { background: rgba(245, 158, 11, 0.18); border: 1px solid rgba(245, 158, 11, 0.5); color: #fbbf24; }
     .badge-Confirmed { background: rgba(14, 165, 233, 0.15); border: 1px solid rgba(14, 165, 233, 0.4); color: #38bdf8; }
     .badge-Completed { background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.4); color: #34d399; }
     .badge-Rejected { background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); color: #f87171; }
@@ -220,6 +244,20 @@
         <li class="admin-nav-item" data-tab="tab-bookings">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
           Bookings & Calendar
+        </li>
+
+        <!-- 2b. Reschedule & Cancellations -->
+        <li class="admin-nav-item" data-tab="tab-requests">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <span style="flex: 1;">Reschedule &amp; Cancels</span>
+          <span id="req-nav-badge" class="badge badge-gold" style="display: none; font-size: 0.7rem; padding: 0.15rem 0.45rem;">0</span>
+        </li>
+
+        <!-- 2c. Reminders & Projects Done -->
+        <li class="admin-nav-item" data-tab="tab-projects">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          <span style="flex: 1;">Reminders &amp; Done</span>
+          <span id="proj-nav-badge" class="badge badge-primary" style="display: none; font-size: 0.7rem; padding: 0.15rem 0.45rem;">0</span>
         </li>
 
         <!-- 3. Customers & Reviews (Features 5, 12, 13) -->
@@ -398,6 +436,7 @@
           <div class="filter-pills-bar">
             <button class="status-filter-btn active" data-status="all">All Bookings</button>
             <button class="status-filter-btn" data-status="Pending">Pending</button>
+            <button class="status-filter-btn" data-status="Cancellation Requested" style="border-color: rgba(245,158,11,0.5); color: #fbbf24;">Cancellation Requests</button>
             <button class="status-filter-btn" data-status="Confirmed">Confirmed</button>
             <button class="status-filter-btn" data-status="Completed">Completed</button>
             <button class="status-filter-btn" data-status="Cancelled">Cancelled</button>
@@ -449,6 +488,144 @@
               </thead>
               <tbody id="admin-payments-tbody">
                 <tr><td colspan="7" style="text-align: center; padding: 2rem;">Loading payment records...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================================
+           TAB 2B: RESCHEDULE & CANCELLATION REQUESTS
+           ========================================================================= -->
+      <section id="tab-requests" class="tab-section">
+        <div class="bookings-panel" style="margin-bottom: 2rem;">
+          <div class="panel-header">
+            <div>
+              <h3 style="font-size: 1.25rem; color: #fff;">Cancellation Requests &amp; Cancelled Flights</h3>
+              <p style="font-size: 0.85rem; color: var(--text-muted);">Approve or deny client cancellation requests — synced with Admin &amp; Client Gmail</p>
+            </div>
+            <button class="btn btn-secondary btn-sm" onclick="loadAdminBookings()">Refresh</button>
+          </div>
+
+          <div class="table-responsive">
+            <table class="dash-table">
+              <thead>
+                <tr>
+                  <th>Booking Ref</th>
+                  <th>Client</th>
+                  <th>Event &amp; Date</th>
+                  <th>Cancellation Reason</th>
+                  <th>Status</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="admin-cancel-requests-tbody">
+                <tr><td colspan="6" style="text-align: center; padding: 2rem;">Loading cancellation requests...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="bookings-panel">
+          <div class="panel-header">
+            <div>
+              <h3 style="font-size: 1.25rem; color: #fff;">Rescheduled Flight Requests</h3>
+              <p style="font-size: 0.85rem; color: var(--text-muted);">Flights rescheduled by clients awaiting confirmation</p>
+            </div>
+          </div>
+
+          <div class="table-responsive">
+            <table class="dash-table">
+              <thead>
+                <tr>
+                  <th>Booking Ref</th>
+                  <th>Client</th>
+                  <th>New Date &amp; Time</th>
+                  <th>Notes</th>
+                  <th>Status</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="admin-reschedule-requests-tbody">
+                <tr><td colspan="6" style="text-align: center; padding: 2rem;">Loading reschedule requests...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================================
+           TAB 2C: SHOOT REMINDERS & PROJECTS DONE
+           ========================================================================= -->
+      <section id="tab-projects" class="tab-section">
+        <div class="stat-cards-grid" style="margin-bottom: 1.75rem;">
+          <div class="dash-stat-card">
+            <div class="dash-stat-content">
+              <div style="font-size: 0.8rem; text-transform: uppercase; color: var(--text-muted);">Projects Done</div>
+              <div style="font-size: 2rem; font-weight: 800; color: #34d399;" id="projects-done-count">0</div>
+            </div>
+          </div>
+          <div class="dash-stat-card">
+            <div class="dash-stat-content">
+              <div style="font-size: 0.8rem; text-transform: uppercase; color: var(--text-muted);">Active Shoot Reminders</div>
+              <div style="font-size: 2rem; font-weight: 800; color: #38bdf8;" id="reminders-active-count">0</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Projects Done (Shown First) -->
+        <div class="bookings-panel" style="margin-bottom: 2rem;">
+          <div class="panel-header">
+            <div>
+              <h3 style="font-size: 1.25rem; color: #34d399;">✓ Projects Done (Completed Shoots)</h3>
+              <p style="font-size: 0.85rem; color: var(--text-muted);">Completed drone shoots appear at the top as projects finish</p>
+            </div>
+            <button class="btn btn-primary btn-sm" onclick="sendAdminRemindersEmail()">📧 Send Reminders to Admin Gmail</button>
+          </div>
+
+          <div class="table-responsive">
+            <table class="dash-table">
+              <thead>
+                <tr>
+                  <th>Booking Ref</th>
+                  <th>Client</th>
+                  <th>Service</th>
+                  <th>Shoot Dates</th>
+                  <th>Amount</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="admin-projects-done-tbody">
+                <tr><td colspan="6" style="text-align: center; padding: 2rem;">Loading completed projects...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Upcoming & Active Shoot Reminders (Done or Not Done) -->
+        <div class="bookings-panel">
+          <div class="panel-header">
+            <div>
+              <h3 style="font-size: 1.25rem; color: #fff;">Shoot Countdown Reminders &amp; Done / Not Done</h3>
+              <p style="font-size: 0.85rem; color: var(--text-muted);">Daily countdown until shoot date, then mark Project Done or Not Done on end date</p>
+            </div>
+            <button class="btn btn-secondary btn-sm" onclick="loadAdminBookings()">Refresh</button>
+          </div>
+
+          <div class="table-responsive">
+            <table class="dash-table">
+              <thead>
+                <tr>
+                  <th>Booking Ref</th>
+                  <th>Client</th>
+                  <th>Shoot Window</th>
+                  <th>Reminder Countdown</th>
+                  <th>Status</th>
+                  <th>Project Done?</th>
+                </tr>
+              </thead>
+              <tbody id="admin-reminders-tbody">
+                <tr><td colspan="6" style="text-align: center; padding: 2rem;">Loading shoot reminders...</td></tr>
               </tbody>
             </table>
           </div>
@@ -828,7 +1005,7 @@
 
               <div class="form-group">
                 <label class="form-label" for="set-support-phone">Flight Operations Hotline</label>
-                <input type="text" id="set-support-phone" class="form-control" value="+91 98765 43210" required>
+                <input type="text" id="set-support-phone" class="form-control" value="+91 8148071757" required>
               </div>
             </div>
 
@@ -882,6 +1059,29 @@
             <button type="button" class="btn btn-secondary" onclick="document.getElementById('admin-action-modal').classList.remove('active')">Cancel</button>
           </div>
         </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Project Done Verification Modal -->
+  <div class="modal-backdrop" id="project-verify-modal">
+    <div class="modal-box" style="max-width: 460px;">
+      <button class="modal-close-btn" onclick="closeProjectVerifyModal()">&times;</button>
+      <div style="padding: 2rem;">
+        <span class="badge badge-gold" style="margin-bottom: 0.75rem;">VERIFY COMPLETION</span>
+        <h3 style="color: #fff; margin: 0 0 0.5rem;" id="proj-verify-title">Are you sure this project is Done?</h3>
+        <p style="color: var(--text-muted); font-size: 0.88rem; margin-bottom: 1.25rem;" id="proj-verify-sub">
+          Please confirm before updating the final project status.
+        </p>
+
+        <div style="display: flex; gap: 0.65rem; flex-wrap: wrap;">
+          <button type="button" id="proj-btn-yes-done" class="btn btn-primary btn-sm" style="flex: 1; background: #16a34a; border-color: #16a34a;">
+            ✓ Yes
+          </button>
+          <button type="button" id="proj-btn-no-notdone" class="btn btn-secondary btn-sm" style="flex: 1; border-color: rgba(239,68,68,0.6); color: #f87171;">
+            ✕ No
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -1070,6 +1270,12 @@
         loadAdminPayments();
         renderCalendar();
       }
+      if (tabId === 'tab-requests') {
+        loadAdminBookings();
+      }
+      if (tabId === 'tab-projects') {
+        loadAdminBookings();
+      }
       if (tabId === 'tab-customers') {
         loadAdminCustomers();
         loadAdminReviews();
@@ -1128,10 +1334,250 @@
         if (res.success && res.bookings) {
           allAdminBookings = res.bookings;
           renderBookingsTable('all');
+          renderRequestsTab();
+          renderProjectsAndRemindersTab();
           renderCalendar();
         }
       } catch (err) {
         console.error('Error loading admin bookings:', err);
+      }
+    }
+
+    function getBookingDateRange(b) {
+      const startStr = new Date(b.event_date).toISOString().slice(0, 10);
+      let endStr = b.end_date ? new Date(b.end_date).toISOString().slice(0, 10) : null;
+      if (!endStr && b.admin_notes) {
+        const m = b.admin_notes.match(/End Date:\s*(\d{4}-\d{2}-\d{2})/);
+        if (m) endStr = m[1];
+      }
+      return { startStr, endStr: endStr || startStr };
+    }
+
+    function renderProjectsAndRemindersTab() {
+      const doneTbody = document.getElementById('admin-projects-done-tbody');
+      const remTbody = document.getElementById('admin-reminders-tbody');
+      const doneCountEl = document.getElementById('projects-done-count');
+      const remCountEl = document.getElementById('reminders-active-count');
+      const projBadge = document.getElementById('proj-nav-badge');
+
+      const completedList = allAdminBookings
+        .filter(b => b.status === 'Completed')
+        .sort((a, b) => new Date(b.updated_at || b.created_at) - new Date(a.updated_at || a.created_at));
+
+      const activeList = allAdminBookings
+        .filter(b => b.status === 'Pending' || b.status === 'Confirmed')
+        .sort((a, b) => new Date(a.event_date) - new Date(b.event_date));
+
+      if (doneCountEl) doneCountEl.textContent = completedList.length;
+      if (remCountEl) remCountEl.textContent = activeList.length;
+      if (projBadge) {
+        projBadge.textContent = activeList.length;
+        projBadge.style.display = activeList.length > 0 ? 'inline-block' : 'none';
+      }
+
+      if (doneTbody) {
+        if (completedList.length === 0) {
+          doneTbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 2rem;">No completed projects yet.</td></tr>';
+        } else {
+          doneTbody.innerHTML = completedList.map(b => {
+            const { startStr, endStr } = getBookingDateRange(b);
+            return `
+              <tr>
+                <td><strong style="color: #fff;">${b.booking_reference}</strong></td>
+                <td><div>${b.customer_name}</div><div style="font-size: 0.78rem; color: var(--text-muted);">${b.email}</div></td>
+                <td>${b.service_name || b.event_type || 'Aerial Shoot'}</td>
+                <td>${startStr} → ${endStr}</td>
+                <td><strong style="color: #38bdf8;">₹${Number(b.total_amount || 1999).toLocaleString('en-IN')}</strong></td>
+                <td><span class="badge-pill-status badge-Completed">Done ✓</span></td>
+              </tr>
+            `;
+          }).join('');
+        }
+      }
+
+      if (remTbody) {
+        if (activeList.length === 0) {
+          remTbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 2rem;">No active shoot reminders.</td></tr>';
+        } else {
+          const todayStr = new Date().toISOString().slice(0, 10);
+          const todayMs = new Date(`${todayStr}T00:00:00Z`).getTime();
+
+          remTbody.innerHTML = activeList.map(b => {
+            const { startStr, endStr } = getBookingDateRange(b);
+            const startMs = new Date(`${startStr}T00:00:00Z`).getTime();
+            const daysLeft = Math.round((startMs - todayMs) / (1000 * 60 * 60 * 24));
+
+            let reminderBadge = '';
+            if (daysLeft > 0) {
+              reminderBadge = `<span style="color: #38bdf8; font-weight: 600;">⏳ ${daysLeft} day(s) left until ${startStr}</span>`;
+            } else if (todayStr <= endStr) {
+              reminderBadge = `<span style="color: #fbbf24; font-weight: 700;">🚁 Active Shoot (Ends ${endStr})</span>`;
+            } else {
+              reminderBadge = `<span style="color: #34d399; font-weight: 700;">📋 Ended ${endStr} — Confirm Done?</span>`;
+            }
+
+            return `
+              <tr>
+                <td><strong style="color: #fff;">${b.booking_reference}</strong></td>
+                <td><div>${b.customer_name}</div><div style="font-size: 0.78rem; color: var(--text-muted);">${b.mobile || b.email}</div></td>
+                <td>${startStr} → ${endStr}</td>
+                <td>${reminderBadge}</td>
+                <td><span class="badge-pill-status badge-${b.status}">${b.status}</span></td>
+                <td>
+                  <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
+                    <button onclick="handleProjectDoneDecision(${b.id}, true)" class="btn btn-secondary btn-sm" style="padding: 0.3rem 0.6rem; font-size: 0.75rem; border-color: rgba(16,185,129,0.6); color: #34d399;">✓ Done</button>
+                    <button onclick="handleProjectDoneDecision(${b.id}, false)" class="btn btn-secondary btn-sm" style="padding: 0.3rem 0.6rem; font-size: 0.75rem; border-color: rgba(239,68,68,0.6); color: #f87171;">✕ Not Done</button>
+                  </div>
+                </td>
+              </tr>
+            `;
+          }).join('');
+        }
+      }
+    }
+
+    let pendingVerifyBookingId = null;
+
+    function closeProjectVerifyModal() {
+      pendingVerifyBookingId = null;
+      const modal = document.getElementById('project-verify-modal');
+      if (modal) modal.classList.remove('active');
+    }
+
+    async function submitProjectVerifyDecision(isDone) {
+      if (!pendingVerifyBookingId) return;
+      const bookingId = pendingVerifyBookingId;
+      closeProjectVerifyModal();
+      try {
+        const res = await API.put(`/api/admin/bookings/${bookingId}/status`, {
+          status: isDone ? 'Completed' : 'Pending',
+          admin_notes: isDone
+            ? 'Project verified and marked Done by Admin.'
+            : 'Verified Not Done by Admin — follow-up required.'
+        });
+        if (res.success) {
+          showToast(isDone ? 'Project verified & marked Done ✓!' : 'Marked Not Done — remains active.', 'success');
+          await loadMetrics();
+          await loadAdminBookings();
+        }
+      } catch (err) {
+        showToast(err.message || 'Failed to update project status.', 'error');
+      }
+    }
+
+    function handleProjectDoneDecision(bookingId, isDone) {
+      const b = allAdminBookings.find(item => item.id === bookingId);
+      pendingVerifyBookingId = bookingId;
+
+      const titleEl = document.getElementById('proj-verify-title');
+      const subEl = document.getElementById('proj-verify-sub');
+      if (titleEl) {
+        titleEl.textContent = isDone
+          ? 'Are you sure this project is Done?'
+          : 'Mark this project as Not Done?';
+      }
+      if (subEl && b) {
+        subEl.textContent = `${b.booking_reference} • ${b.customer_name} (${b.service_name || b.event_type || 'Aerial Shoot'})`;
+      }
+
+      const yesBtn = document.getElementById('proj-btn-yes-done');
+      const noBtn = document.getElementById('proj-btn-no-notdone');
+      if (yesBtn) yesBtn.onclick = () => submitProjectVerifyDecision(true);
+      if (noBtn) noBtn.onclick = () => submitProjectVerifyDecision(false);
+
+      const modal = document.getElementById('project-verify-modal');
+      if (modal) modal.classList.add('active');
+    }
+
+    async function sendAdminRemindersEmail() {
+      try {
+        const res = await API.post('/api/admin/send-reminders', {});
+        if (res.success) {
+          showToast(res.message || 'Reminders dispatched to Admin Gmail!', 'success');
+        }
+      } catch (err) {
+        showToast(err.message || 'Failed to send reminders.', 'error');
+      }
+    }
+
+    function renderRequestsTab() {
+      const cancelTbody = document.getElementById('admin-cancel-requests-tbody');
+      const reschedTbody = document.getElementById('admin-reschedule-requests-tbody');
+      const badge = document.getElementById('req-nav-badge');
+
+      const cancelList = allAdminBookings.filter(b => b.status === 'Cancellation Requested' || b.status === 'Cancelled');
+      const reschedList = allAdminBookings.filter(b => (b.admin_notes || '').includes('[Client Rescheduled'));
+      const pendingCount = allAdminBookings.filter(b =>
+        b.status === 'Cancellation Requested' ||
+        (b.status === 'Pending' && (b.admin_notes || '').includes('[Client Rescheduled'))
+      ).length;
+
+      if (badge) {
+        badge.textContent = pendingCount;
+        badge.style.display = pendingCount > 0 ? 'inline-block' : 'none';
+      }
+
+      if (cancelTbody) {
+        if (cancelList.length === 0) {
+          cancelTbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 2rem;">No cancellation requests found.</td></tr>';
+        } else {
+          cancelTbody.innerHTML = cancelList.map(b => `
+            <tr>
+              <td><strong style="color: #fff;">${b.booking_reference}</strong></td>
+              <td><div>${b.customer_name}</div><div style="font-size: 0.78rem; color: var(--text-muted);">${b.email} • ${b.mobile || ''}</div></td>
+              <td><div>${b.service_name || b.event_type || 'Aerial Shoot'}</div><div style="font-size: 0.78rem; color: var(--text-dim);">${new Date(b.event_date).toLocaleDateString('en-IN')}</div></td>
+              <td style="font-size: 0.82rem; color: #fbbf24;">${b.cancellation_reason || '—'}</td>
+              <td><span class="badge-pill-status badge-${b.status}">${b.status}</span></td>
+              <td>
+                ${b.status === 'Cancellation Requested' ? `
+                  <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
+                    <button onclick="handleCancelDecision(${b.id}, 'Cancelled')" class="btn btn-secondary btn-sm" style="padding: 0.3rem 0.6rem; font-size: 0.75rem; border-color: rgba(239,68,68,0.6); color: #f87171;">Approve Cancel</button>
+                    <button onclick="handleCancelDecision(${b.id}, 'Confirmed')" class="btn btn-secondary btn-sm" style="padding: 0.3rem 0.6rem; font-size: 0.75rem; border-color: rgba(16,185,129,0.6); color: #34d399;">Deny Cancel</button>
+                  </div>
+                ` : '<span style="color: var(--text-muted); font-size: 0.78rem;">Processed</span>'}
+              </td>
+            </tr>
+          `).join('');
+        }
+      }
+
+      if (reschedTbody) {
+        if (reschedList.length === 0) {
+          reschedTbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 2rem;">No rescheduled flights found.</td></tr>';
+        } else {
+          reschedTbody.innerHTML = reschedList.map(b => `
+            <tr>
+              <td><strong style="color: #fff;">${b.booking_reference}</strong></td>
+              <td><div>${b.customer_name}</div><div style="font-size: 0.78rem; color: var(--text-muted);">${b.email} • ${b.mobile || ''}</div></td>
+              <td><div>${new Date(b.event_date).toLocaleDateString('en-IN')}</div><div style="font-size: 0.78rem; color: var(--text-dim);">${b.event_time || ''}</div></td>
+              <td style="font-size: 0.8rem; color: var(--text-muted);">${b.admin_notes || '—'}</td>
+              <td><span class="badge-pill-status badge-${b.status}">${b.status}</span></td>
+              <td>
+                <button onclick="openBookingAction(${b.id})" class="btn btn-secondary btn-sm" style="padding: 0.3rem 0.65rem; font-size: 0.75rem;">Review</button>
+              </td>
+            </tr>
+          `).join('');
+        }
+      }
+    }
+
+    async function handleCancelDecision(bookingId, nextStatus) {
+      const actionLabel = nextStatus === 'Cancelled' ? 'Approve Cancellation (Booking will be Cancelled)' : 'Deny Cancellation (Booking will remain Confirmed)';
+      if (!confirm(`${actionLabel}?`)) return;
+      try {
+        const res = await API.put(`/api/admin/bookings/${bookingId}/status`, {
+          status: nextStatus,
+          admin_notes: nextStatus === 'Cancelled'
+            ? 'Cancellation approved by Admin.'
+            : 'Cancellation request denied by Admin; booking remains active.'
+        });
+        if (res.success) {
+          showToast(res.message || 'Booking updated!', 'success');
+          await loadMetrics();
+          await loadAdminBookings();
+        }
+      } catch (err) {
+        showToast(err.message || 'Failed to process cancellation decision.', 'error');
       }
     }
 
@@ -1163,11 +1609,25 @@
             <div style="font-size: 0.8rem; color: var(--text-dim);">${b.event_time}</div>
           </td>
           <td>${b.event_location}</td>
-          <td><span class="badge-pill-status badge-${b.status}">${b.status}</span></td>
           <td>
-            <button onclick="openBookingAction(${b.id})" class="btn btn-secondary btn-sm" style="padding: 0.35rem 0.75rem; font-size: 0.8rem;">
-              Review & Dispatch
-            </button>
+            <span class="badge-pill-status badge-${b.status}">${b.status}</span>
+            ${b.status === 'Cancellation Requested' && b.cancellation_reason ? `<div style="font-size: 0.72rem; color: #fbbf24; margin-top: 4px;">Reason: ${b.cancellation_reason}</div>` : ''}
+          </td>
+          <td>
+            ${b.status === 'Cancellation Requested' ? `
+              <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
+                <button onclick="handleCancelDecision(${b.id}, 'Cancelled')" class="btn btn-secondary btn-sm" style="padding: 0.3rem 0.6rem; font-size: 0.75rem; border-color: rgba(239,68,68,0.6); color: #f87171;">
+                  Approve Cancel
+                </button>
+                <button onclick="handleCancelDecision(${b.id}, 'Confirmed')" class="btn btn-secondary btn-sm" style="padding: 0.3rem 0.6rem; font-size: 0.75rem; border-color: rgba(16,185,129,0.6); color: #34d399;">
+                  Deny Cancel
+                </button>
+              </div>
+            ` : `
+              <button onclick="openBookingAction(${b.id})" class="btn btn-secondary btn-sm" style="padding: 0.35rem 0.75rem; font-size: 0.8rem;">
+                Review & Dispatch
+              </button>
+            `}
           </td>
         </tr>
       `).join('');
