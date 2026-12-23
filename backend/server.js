@@ -370,6 +370,11 @@ app.post('/api/booking/notify', protect, async (req, res) => {
       const startMs = new Date(`${eventDate}T00:00:00Z`).getTime();
       const daysLeft = Math.max(0, Math.round((startMs - todayMs) / (1000 * 60 * 60 * 24)));
 
+      const formatDMY = (d) => {
+        const p = String(d || '').slice(0, 10).split('-');
+        return p.length === 3 ? `${p[2]}-${p[1]}-${p[0]}` : d;
+      };
+
       if (booking.pdfBase64) {
         const recipients = Array.from(new Set([adminEmail, email].filter(Boolean)));
         const pdfPayload = {
@@ -378,7 +383,7 @@ app.post('/api/booking/notify', protect, async (req, res) => {
           customerName,
           mobile,
           email,
-          serviceName: `${serviceName} (${daysLeft} day(s) left • ${eventDate} to ${endDate})`,
+          serviceName: `${serviceName} (${daysLeft} day(s) left • ${formatDMY(eventDate)} to ${formatDMY(endDate)})`,
           amount,
           paymentStatus,
         };

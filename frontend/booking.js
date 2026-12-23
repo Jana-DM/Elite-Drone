@@ -1409,6 +1409,8 @@ async function generateBookingPdf(booking, { download = true } = {}) {
         doc.setDrawColor(226, 232, 240);
         doc.line(52, 162, pageW - 52, 162);
 
+        const startFmt = formatBookingDateDMY(booking.startDate);
+        const endFmt = formatBookingDateDMY(booking.endDate);
         const rows = [
             ["Booking ID", booking.bookingId],
             ["Booking Status", booking.bookingStatus || "Pending"],
@@ -1417,7 +1419,7 @@ async function generateBookingPdf(booking, { download = true } = {}) {
             ["Email Address", booking.email || "Not provided"],
             ["Gender / Age", `${booking.gender || "-"} / ${booking.age || "-"}`],
             ["Service / Event", booking.service || "Aerial Shoot"],
-            ["Shoot Dates", `${booking.startDate} to ${booking.endDate} (${booking.numberOfDays} Days)`],
+            ["Shoot Dates", `${startFmt} to ${endFmt} (${booking.numberOfDays} Days)`],
             ["Event Address", booking.address || booking.location || "-"],
             ["Estimated Amount", `Rs. ${Number(booking.totalAmount || 0).toLocaleString("en-IN")}`],
             ["Payment Status", booking.paymentStatus || "Pending"],
@@ -1484,7 +1486,7 @@ function buildAdminWhatsAppUrl(booking) {
         `Mobile: ${booking.mobile || "N/A"}`,
         `Email: ${booking.email}`,
         `Service / Event: ${booking.service}`,
-        `Dates: ${booking.startDate} to ${booking.endDate} (${booking.numberOfDays} Days)`,
+        `Dates: ${formatBookingDateDMY(booking.startDate)} to ${formatBookingDateDMY(booking.endDate)} (${booking.numberOfDays} Days)`,
         `Amount: Rs. ${Number(booking.totalAmount || 0).toLocaleString("en-IN")}`,
         `Payment: ${booking.paymentStatus}`,
         `Address: ${booking.address || booking.location}`,
@@ -1508,7 +1510,7 @@ function showBookingSuccess(booking, waUrl) {
     details.innerHTML = `
         <div class="success-detail-row"><span>Booking ID</span><strong>${escapeBookingHtml(booking.bookingId)}</strong></div>
         <div class="success-detail-row"><span>Service / Event</span><strong>${escapeBookingHtml(booking.service || "—")}</strong></div>
-        <div class="success-detail-row"><span>Dates</span><strong>${escapeBookingHtml(booking.startDate)} to ${escapeBookingHtml(booking.endDate)} (${booking.numberOfDays} Days)</strong></div>
+        <div class="success-detail-row"><span>Dates</span><strong>${escapeBookingHtml(formatBookingDateDMY(booking.startDate))} to ${escapeBookingDateDMY(booking.endDate)} (${booking.numberOfDays} Days)</strong></div>
         <div class="success-detail-row"><span>Estimated Amount</span><strong>₹${booking.totalAmount.toLocaleString('en-IN')}</strong></div>
         <div class="success-detail-row"><span>Location</span><strong>${escapeBookingHtml(booking.location || "—")}</strong></div>
         <div class="success-detail-row"><span>Payment</span><strong>${escapeBookingHtml(booking.paymentStatus || "—")}</strong></div>
@@ -1554,6 +1556,12 @@ function showBookingSuccess(booking, waUrl) {
         }));
         window.location.replace("index.html");
     }, 12000);
+}
+
+function formatBookingDateDMY(value) {
+    const clean = String(value || "").slice(0, 10);
+    const parts = clean.split("-");
+    return parts.length === 3 ? `${parts[2]}-${parts[1]}-${parts[0]}` : clean;
 }
 
 function formatBookingDate(value) {

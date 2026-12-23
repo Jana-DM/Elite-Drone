@@ -1382,6 +1382,12 @@
       }
     }
 
+    function formatDMY(dateStr) {
+      const clean = String(dateStr || '').slice(0, 10);
+      const parts = clean.split('-');
+      return parts.length === 3 ? `${parts[2]}-${parts[1]}-${parts[0]}` : clean;
+    }
+
     function getBookingDateRange(b) {
       const startStr = new Date(b.event_date).toISOString().slice(0, 10);
       let endStr = b.end_date ? new Date(b.end_date).toISOString().slice(0, 10) : null;
@@ -1425,7 +1431,7 @@
                 <td><strong style="color: #fff;">${b.booking_reference}</strong></td>
                 <td><div>${b.customer_name}</div><div style="font-size: 0.78rem; color: var(--text-muted);">${b.email}</div></td>
                 <td>${b.service_name || b.event_type || 'Aerial Shoot'}</td>
-                <td>${startStr} → ${endStr}</td>
+                <td>${formatDMY(startStr)} → ${formatDMY(endStr)}</td>
                 <td><strong style="color: #38bdf8;">₹${Number(b.total_amount || 1999).toLocaleString('en-IN')}</strong></td>
                 <td><span class="badge-pill-status badge-Completed">Done ✓</span></td>
               </tr>
@@ -1446,20 +1452,22 @@
             const startMs = new Date(`${startStr}T00:00:00Z`).getTime();
             const daysLeft = Math.round((startMs - todayMs) / (1000 * 60 * 60 * 24));
 
+            const startDisp = formatDMY(startStr);
+            const endDisp = formatDMY(endStr);
             let reminderBadge = '';
             if (daysLeft > 0) {
-              reminderBadge = `<span style="color: #38bdf8; font-weight: 600;">⏳ ${daysLeft} day(s) left until ${startStr}</span>`;
+              reminderBadge = `<span style="color: #38bdf8; font-weight: 600;">⏳ ${daysLeft} day(s) left until ${startDisp}</span>`;
             } else if (todayStr <= endStr) {
-              reminderBadge = `<span style="color: #fbbf24; font-weight: 700;">🚁 Active Shoot (Ends ${endStr})</span>`;
+              reminderBadge = `<span style="color: #fbbf24; font-weight: 700;">🚁 Active Shoot (Ends ${endDisp})</span>`;
             } else {
-              reminderBadge = `<span style="color: #34d399; font-weight: 700;">📋 Ended ${endStr} — Confirm Done?</span>`;
+              reminderBadge = `<span style="color: #34d399; font-weight: 700;">📋 Ended ${endDisp} — Confirm Done?</span>`;
             }
 
             return `
               <tr>
                 <td><strong style="color: #fff;">${b.booking_reference}</strong></td>
                 <td><div>${b.customer_name}</div><div style="font-size: 0.78rem; color: var(--text-muted);">${b.mobile || b.email}</div></td>
-                <td>${startStr} → ${endStr}</td>
+                <td>${startDisp} → ${endDisp}</td>
                 <td>${reminderBadge}</td>
                 <td><span class="badge-pill-status badge-${b.status}">${b.status}</span></td>
                 <td>

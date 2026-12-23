@@ -303,6 +303,13 @@ exports.handleEmailAction = async (req, res) => {
   }
 };
 
+function formatDMY(dateStr) {
+  if (!dateStr) return '';
+  const clean = String(dateStr).slice(0, 10);
+  const parts = clean.split('-');
+  return parts.length === 3 ? `${parts[2]}-${parts[1]}-${parts[0]}` : clean;
+}
+
 // 3c. Core Shoot Reminder Dispatcher (Admin + Each Particular Client)
 async function dispatchShootReminders(baseUrl) {
   const activeRes = await db.query(`
@@ -334,11 +341,13 @@ async function dispatchShootReminders(baseUrl) {
     }
     if (!endStr) endStr = startStr;
 
+    const startDisp = formatDMY(startStr);
+    const endDisp = formatDMY(endStr);
     const startMs = new Date(`${startStr}T00:00:00Z`).getTime();
     const daysUntilStart = Math.round((startMs - todayMs) / (1000 * 60 * 60 * 24));
     const reminderLabel = daysUntilStart > 0
-      ? `⏳ ${daysUntilStart} day(s) left until shoot (${startStr} to ${endStr})`
-      : (todayStr <= endStr ? `🚁 Shoot Active (${startStr} to ${endStr})` : `✅ Shoot Ended (${endStr}) — Mark Done or UnDone?`);
+      ? `⏳ ${daysUntilStart} day(s) left until shoot (${startDisp} to ${endDisp})`
+      : (todayStr <= endStr ? `🚁 Shoot Active (${startDisp} to ${endDisp})` : `✅ Shoot Ended (${endDisp}) — Mark Done or UnDone?`);
 
     const doneToken = jwt.sign({ bookingId: b.id, action: 'mark_done', purpose: 'admin_email_action' }, JWT_SECRET, { expiresIn: '7d' });
     const notDoneToken = jwt.sign({ bookingId: b.id, action: 'mark_not_done', purpose: 'admin_email_action' }, JWT_SECRET, { expiresIn: '7d' });
@@ -375,13 +384,15 @@ async function dispatchShootReminders(baseUrl) {
     }
     if (!endStr) endStr = startStr;
 
+    const startDisp = formatDMY(startStr);
+    const endDisp = formatDMY(endStr);
     const startMs = new Date(`${startStr}T00:00:00Z`).getTime();
     const daysUntilStart = Math.round((startMs - todayMs) / (1000 * 60 * 60 * 24));
     const clientMsg = daysUntilStart > 0
-      ? `Hi <strong>${b.customer_name}</strong>, this is your daily reminder: your Elite Drone shoot (<strong>${b.booking_reference}</strong>) is in <strong>${daysUntilStart} day(s)</strong> (${startStr} to ${endStr}).`
+      ? `Hi <strong>${b.customer_name}</strong>, this is your daily reminder: your Elite Drone shoot (<strong>${b.booking_reference}</strong>) is in <strong>${daysUntilStart} day(s)</strong> (${startDisp} to ${endDisp}).`
       : (todayStr <= endStr
-        ? `Hi <strong>${b.customer_name}</strong>, your Elite Drone shoot (<strong>${b.booking_reference}</strong>) is active (${startStr} to ${endStr}). Our flight crew is ready!`
-        : `Hi <strong>${b.customer_name}</strong>, thank you for choosing Elite Drone Service for your shoot (<strong>${b.booking_reference}</strong>, ${startStr} to ${endStr}).`);
+        ? `Hi <strong>${b.customer_name}</strong>, your Elite Drone shoot (<strong>${b.booking_reference}</strong>) is active (${startDisp} to ${endDisp}). Our flight crew is ready!`
+        : `Hi <strong>${b.customer_name}</strong>, thank you for choosing Elite Drone Service for your shoot (<strong>${b.booking_reference}</strong>, ${startDisp} to ${endDisp}).`);
 
     await sendStatusEmail({
       to: b.email,

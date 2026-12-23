@@ -162,7 +162,7 @@ async function sendStatusEmail({ to, subject, heading, message, booking = {}, ac
             ${booking.mobile ? `<div><strong>Mobile:</strong> ${booking.mobile}</div>` : ''}
             ${booking.email ? `<div><strong>Email:</strong> ${booking.email}</div>` : ''}
             ${booking.event_type ? `<div><strong>Event:</strong> ${booking.event_type}</div>` : ''}
-            ${booking.event_date ? `<div><strong>Date:</strong> ${new Date(booking.event_date).toLocaleDateString('en-IN')}</div>` : ''}
+            ${booking.event_date ? `<div><strong>Date:</strong> ${new Date(booking.event_date).toLocaleDateString('en-GB').replace(/\//g, '-')}</div>` : ''}
             ${booking.cancellation_reason ? `<div><strong>Reason:</strong> ${booking.cancellation_reason}</div>` : ''}
           </div>
         ` : ''}
