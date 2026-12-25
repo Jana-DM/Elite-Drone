@@ -15,6 +15,7 @@ const loginLimiter = rateLimit({
 
 router.get('/check-username', authController.checkUsername);
 router.post('/register', authController.register);
+router.post('/interest', authController.saveInterest);
 router.post('/login', loginLimiter, authController.login);
 router.get('/me', protect, authController.getMe);
 router.get('/profile', protect, authController.getMe);

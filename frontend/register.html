@@ -954,9 +954,11 @@
         regAlert.style.borderRadius = '12px';
         regAlert.style.padding = '0.9rem 1.1rem';
         regAlert.style.marginBottom = '1.5rem';
+        const gInitial = (gName || gEmail || 'G').trim().charAt(0).toUpperCase();
+        const fallbackAvatarHtml = `<div style="width:42px;height:42px;border-radius:50%;background:linear-gradient(135deg,#0284c7,#2563eb);color:#fff;font-weight:700;font-size:1.1rem;display:flex;align-items:center;justify-content:center;flex-shrink:0;border:2px solid #0284c7;">${gInitial}</div>`;
         regAlert.innerHTML = `
           <div style="display:flex; align-items:center; gap:0.85rem; text-align:left;">
-            ${gAvatar ? `<img src="${gAvatar}" alt="Google Avatar" style="width:42px;height:42px;border-radius:50%;border:2px solid #0284c7;object-fit:cover;flex-shrink:0;">` : ''}
+            ${gAvatar ? `<img src="${gAvatar}" alt="" referrerpolicy="no-referrer" onerror="this.outerHTML='<div style=\\'width:42px;height:42px;border-radius:50%;background:linear-gradient(135deg,#0284c7,#2563eb);color:#fff;font-weight:700;font-size:1.1rem;display:flex;align-items:center;justify-content:center;flex-shrink:0;border:2px solid #0284c7;\\'>${gInitial}</div>'" style="width:42px;height:42px;border-radius:50%;border:2px solid #0284c7;object-fit:cover;flex-shrink:0;">` : fallbackAvatarHtml}
             <div>
               <strong style="color:#0284c7;font-size:0.95rem;display:block;">Google Account Connected: ${gEmail}</strong>
               <span style="font-size:0.84rem;color:#334155;line-height:1.4;display:block;margin-top:0.2rem;">
@@ -972,6 +974,31 @@
       regAlert.className = 'auth-alert auth-alert-warning';
       regAlert.innerHTML = '🔒 <strong>Registration Required:</strong> Please create an account first to access your Client Dashboard. (Already have an account? <a href="login.html?redirect=dashboard.html" style="color: #0284c7; text-decoration: underline; font-weight: 700;">Sign in here</a>)';
       regAlert.style.display = 'block';
+    } else if (urlParams.get('msg') === 'booking_auth_required') {
+      regAlert.className = 'auth-alert auth-alert-warning';
+      regAlert.innerHTML = '🔒 <strong>Register to Complete Your Booking:</strong> Your booking details have been autofilled below. Create your account to finish your shoot booking! (Already registered? <a href="login.html?redirect=booking.html" style="color: #0284c7; text-decoration: underline; font-weight: 700;">Sign in here</a>)';
+      regAlert.style.display = 'block';
+
+      try {
+        const rawPrefill = localStorage.getItem('pendingBookingRegisterPrefill');
+        if (rawPrefill) {
+          const prefill = JSON.parse(rawPrefill);
+          if (prefill.full_name && fullNameInput) fullNameInput.value = prefill.full_name;
+          if (prefill.email) {
+            if (emailInput) emailInput.value = prefill.email;
+            if (confirmEmailInput) confirmEmailInput.value = prefill.email;
+            const destEl = document.getElementById('otp-dest-display');
+            if (destEl) destEl.textContent = prefill.email;
+          }
+          if (prefill.mobile && mobileInput) mobileInput.value = prefill.mobile;
+          if (prefill.gender) {
+            genderHidden.value = prefill.gender;
+            const gRadio = document.querySelector(`input[name="gender"][value="${prefill.gender}"]`);
+            if (gRadio) gRadio.checked = true;
+          }
+          localStorage.removeItem('pendingBookingRegisterPrefill');
+        }
+      } catch (e) {}
     }
 
     // Sync gender radio with hidden input
@@ -1486,12 +1513,15 @@
 
       // 6. Password
       const pwd = passwordInput.value;
-      const isPwdValid = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]).{8,}$/.test(pwd);
-      if (!pwd || !isPwdValid) {
+      const pwdErr = Auth.validateStrongPassword(pwd, {
+        username: usernameInput ? usernameInput.value : '',
+        email: emailInput ? emailInput.value : ''
+      });
+      if (!pwd || pwdErr) {
         return {
           element: passwordInput,
           focusElement: passwordInput,
-          message: 'Please create a strong Password meeting all complexity rules.'
+          message: pwdErr || 'Please create a strong Password meeting all complexity rules.'
         };
       }
 
@@ -1571,11 +1601,10 @@
       try {
         const res = await API.post('/api/auth/register', payload);
         if (res.success) {
-          showToast('Registration successful! Redirecting to login...', 'success');
+          if (res.user) Auth.setUser(res.user);
+          showToast('Account created & signed in!', 'success');
           const redirectParam = urlParams.get('redirect') || 'dashboard.html';
-          setTimeout(() => {
-            window.location.href = `login.html?registered=true&redirect=${encodeURIComponent(redirectParam)}`;
-          }, 1500);
+          openPostRegisterInterestModal(res.user, redirectParam);
         }
       } catch (err) {
         showToast(err.message || 'Registration failed.', 'error');
@@ -1616,7 +1645,239 @@
         }
       });
     }
+
+    // Post-Registration Event / Festival Interest Modal (Searchable Emoji Chips)
+    const STANDARD_EVENTS = [
+      'Wedding', 'Pre-Wedding', 'Engagement', 'Reception', 'Birthday', 'Anniversary',
+      'Baby Shower', 'Maternity', 'Housewarming', 'Naming Ceremony', 'Traditional Function',
+      'Temple Function', 'Festival', 'Cultural Event', 'School Function', 'College Function',
+      'College Fest', 'Sports Event', 'Corporate Event', 'Business Event', 'Product Launch',
+      'Company Anniversary', 'Award Ceremony', 'Conference', 'Seminar', 'Exhibition',
+      'Trade Show', 'Political Event', 'Public Event', 'Real Estate', 'Property Showcase',
+      'Construction', 'Construction Inspection', 'Building Inspection', 'Land Surveying',
+      'Surveying', 'Agriculture', 'Farm Monitoring', 'Crop Monitoring', 'Industrial Inspection',
+      'Solar Panel Inspection', 'Roof Inspection', 'Cinematic', 'Short Film', 'Movie Production',
+      'Music Video', 'Advertisement', 'Documentary', 'Travel / Tourism', 'Resort Promotion',
+      'Hotel Promotion', 'Nature Photography', 'Wildlife Photography', 'Aerial Photography',
+      'Drone Videography', 'Landscape Photography'
+    ];
+
+    const EVENT_EMOJIS = {
+      'Wedding': '💍', 'Pre-Wedding': '💕', 'Engagement': '💐', 'Reception': '🥂',
+      'Birthday': '🎂', 'Anniversary': '💝', 'Baby Shower': '🍼', 'Maternity': '🤰',
+      'Housewarming': '🏠', 'Naming Ceremony': '👶', 'Traditional Function': '🪔',
+      'Temple Function': '🛕', 'Festival': '🎊', 'Cultural Event': '🎭',
+      'School Function': '🏫', 'College Function': '🎓', 'College Fest': '🎉',
+      'Sports Event': '🏆', 'Corporate Event': '🏢', 'Business Event': '💼',
+      'Product Launch': '🚀', 'Company Anniversary': '🏅', 'Award Ceremony': '🌟',
+      'Conference': '🎤', 'Seminar': '📢', 'Exhibition': '🖼️', 'Trade Show': '🎪',
+      'Political Event': '🗳️', 'Public Event': '👥', 'Real Estate': '🏘️',
+      'Property Showcase': '🔑', 'Construction': '🏗️', 'Construction Inspection': '🔍',
+      'Building Inspection': '🏢', 'Land Surveying': '🗺️', 'Surveying': '📐',
+      'Agriculture': '🌾', 'Farm Monitoring': '🚜', 'Crop Monitoring': '🌱',
+      'Industrial Inspection': '🏭', 'Solar Panel Inspection': '☀️', 'Roof Inspection': '🏚️',
+      'Cinematic': '🎬', 'Short Film': '🎥', 'Movie Production': '📽️',
+      'Music Video': '🎵', 'Advertisement': '📺', 'Documentary': '🎞️',
+      'Travel / Tourism': '✈️', 'Resort Promotion': '🏖️', 'Hotel Promotion': '🏨',
+      'Nature Photography': '🌿', 'Wildlife Photography': '🦁', 'Aerial Photography': '📸',
+      'Drone Videography': '🚁', 'Landscape Photography': '🏔️'
+    };
+
+    let postRegState = { user: null, redirect: 'dashboard.html', allEvents: [], selected: [] };
+
+    function updateInterestCountUI() {
+      const countEl = document.getElementById('interest-selected-count');
+      if (countEl) {
+        countEl.textContent = `Selected: ${postRegState.selected.length} / 3`;
+        countEl.style.color = postRegState.selected.length > 0 ? '#38bdf8' : '#94a3b8';
+      }
+    }
+
+    function renderInterestChips(filterText = '') {
+      const grid = document.getElementById('interest-chips-grid');
+      if (!grid) return;
+      const q = filterText.trim().toLowerCase();
+      const filtered = postRegState.allEvents.filter(ev => !q || ev.toLowerCase().includes(q));
+
+      const chipStyle = (isSelected) => isSelected
+        ? 'padding: 0.48rem 0.85rem; border-radius: 999px; border: 1px solid #38bdf8; background: rgba(14, 165, 233, 0.22); color: #fff; font-size: 0.82rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 0.35rem; box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25); transition: all 0.15s;'
+        : 'padding: 0.48rem 0.85rem; border-radius: 999px; border: 1px solid rgba(148, 163, 184, 0.25); background: rgba(255, 255, 255, 0.04); color: #cbd5e1; font-size: 0.82rem; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 0.35rem; transition: all 0.15s;';
+
+      const html = filtered.map(ev => {
+        const isSel = postRegState.selected.includes(ev);
+        const icon = EVENT_EMOJIS[ev] || '✨';
+        return `<button type="button" class="interest-chip" data-ev="${ev.replace(/"/g, '&quot;')}" style="${chipStyle(isSel)}">${isSel ? '✓ ' : ''}${icon} ${ev}</button>`;
+      }).join('');
+
+      const otherSel = postRegState.selected.includes('Other');
+      const otherBtn = `<button type="button" class="interest-chip" data-ev="Other" style="${chipStyle(otherSel)}">${otherSel ? '✓ ' : ''}➕ Other</button>`;
+
+      grid.innerHTML = (html || '<span style="color:#94a3b8;font-size:0.82rem;">No matching events — select Other below!</span>') + otherBtn;
+      updateInterestCountUI();
+
+      grid.querySelectorAll('.interest-chip').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const val = btn.dataset.ev;
+          const idx = postRegState.selected.indexOf(val);
+          if (idx > -1) {
+            postRegState.selected.splice(idx, 1);
+          } else {
+            if (postRegState.selected.length >= 3) {
+              showToast('You can select up to 3 interests.', 'info');
+              return;
+            }
+            postRegState.selected.push(val);
+          }
+          const customWrap = document.getElementById('interest-custom-wrap');
+          if (customWrap) customWrap.style.display = postRegState.selected.includes('Other') ? 'block' : 'none';
+          renderInterestChips(document.getElementById('interest-search')?.value || '');
+        });
+      });
+    }
+
+    async function openPostRegisterInterestModal(user, redirectParam) {
+      postRegState = { user, redirect: redirectParam || 'dashboard.html', allEvents: [...STANDARD_EVENTS], selected: [] };
+      const modal = document.getElementById('interest-modal');
+      const searchInput = document.getElementById('interest-search');
+      const customWrap = document.getElementById('interest-custom-wrap');
+      const customInput = document.getElementById('interest-custom-input');
+
+      if (!modal) {
+        window.location.href = `login.html?registered=true&redirect=${encodeURIComponent(postRegState.redirect)}`;
+        return;
+      }
+
+      try {
+        const res = await fetch('/api/events/custom');
+        const data = await res.json();
+        if (data.success && Array.isArray(data.events)) {
+          data.events.forEach(ev => {
+            if (!postRegState.allEvents.some(s => s.toLowerCase() === ev.toLowerCase())) {
+              postRegState.allEvents.push(ev);
+            }
+          });
+        }
+      } catch (e) {}
+
+      if (searchInput) searchInput.value = '';
+      if (customWrap) customWrap.style.display = 'none';
+      if (customInput) customInput.value = '';
+      bindInterestModalEvents();
+      renderInterestChips('');
+      modal.style.display = 'flex';
+    }
+
+    let interestModalBound = false;
+    function bindInterestModalEvents() {
+      if (interestModalBound) return;
+      interestModalBound = true;
+
+      const searchEl = document.getElementById('interest-search');
+      if (searchEl) {
+        searchEl.addEventListener('input', (e) => {
+          renderInterestChips(e.target.value);
+          const grid = document.getElementById('interest-chips-grid');
+          if (grid) grid.scrollTop = 0;
+        });
+      }
+
+      const skipBtn = document.getElementById('btn-skip-interest');
+      if (skipBtn) {
+        skipBtn.addEventListener('click', () => {
+          window.location.href = postRegState.redirect || 'dashboard.html';
+        });
+      }
+
+      const saveBtn = document.getElementById('btn-save-interest');
+      if (saveBtn) {
+        saveBtn.addEventListener('click', async () => {
+          const customInput = document.getElementById('interest-custom-input');
+          const customVal = customInput ? customInput.value.trim() : '';
+
+          if (postRegState.selected.includes('Other') && !customVal && postRegState.selected.length === 1) {
+            showToast('Please enter your custom event / festival name or click Skip.', 'error');
+            if (customInput) customInput.focus();
+            return;
+          }
+
+          let customEventName = '';
+          const finalSelections = postRegState.selected
+            .map(item => {
+              if (item === 'Other') {
+                customEventName = customVal;
+                return customVal;
+              }
+              return item;
+            })
+            .filter(Boolean);
+
+          const chosen = finalSelections.join(', ');
+          const isCustom = Boolean(customEventName);
+
+          if (!chosen) {
+            window.location.href = postRegState.redirect || 'dashboard.html';
+            return;
+          }
+
+          saveBtn.disabled = true;
+          saveBtn.textContent = 'Saving...';
+
+          try {
+            await API.post('/api/auth/interest', {
+              user_id: postRegState.user?.id,
+              email: postRegState.user?.email,
+              preferred_event: chosen,
+              custom_event: customEventName,
+              is_custom: isCustom
+            });
+            const curr = Auth.getUser();
+            if (curr) Auth.setUser({ ...curr, preferred_event: chosen });
+          } catch (e) {}
+
+          window.location.href = postRegState.redirect || 'dashboard.html';
+        });
+      }
+    }
   </script>
+
+  <!-- Post-Registration Interest Modal -->
+  <div id="interest-modal" style="display: none; position: fixed; inset: 0; background: rgba(2, 6, 23, 0.85); backdrop-filter: blur(8px); z-index: 9999; align-items: center; justify-content: center; padding: 1.5rem;">
+    <div style="background: #0f172a; border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 16px; max-width: 540px; width: 100%; padding: 1.75rem; box-shadow: 0 24px 60px rgba(0,0,0,0.65); color: #f8fafc;">
+      <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.65rem;">
+        <span style="font-size: 1.75rem;">🎉</span>
+        <div>
+          <h3 style="margin: 0; font-size: 1.2rem; color: #fff;">Account Created Successfully!</h3>
+          <p style="margin: 0.15rem 0 0; font-size: 0.82rem; color: #94a3b8;">Quick question (optional — you can skip anytime)</p>
+        </div>
+      </div>
+
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin: 0.75rem 0 0.65rem;">
+        <p style="font-size: 0.9rem; color: #cbd5e1; margin: 0;">
+          Which <strong>Event / Festival</strong> are you planning? (Up to 3)
+        </p>
+        <span id="interest-selected-count" style="font-size: 0.78rem; font-weight: 700; color: #94a3b8; white-space: nowrap;">Selected: 0 / 3</span>
+      </div>
+
+      <input type="text" id="interest-search" placeholder="🔍 Search event or festival (e.g. Wedding, Temple, College...)" style="width: 100%; padding: 0.68rem 0.95rem; border-radius: 10px; background: #020617; color: #f8fafc; border: 1px solid rgba(148, 163, 184, 0.3); font-size: 0.88rem; margin-bottom: 0.75rem; box-sizing: border-box;">
+
+      <div id="interest-chips-grid" style="display: flex; flex-wrap: wrap; gap: 0.45rem; max-height: 220px; overflow-y: auto; padding: 0.25rem 0.15rem; margin-bottom: 0.75rem;">
+      </div>
+
+      <div id="interest-custom-wrap" style="display: none; margin-bottom: 0.85rem;">
+        <label style="display: block; font-size: 0.82rem; color: #38bdf8; margin-bottom: 0.35rem; font-weight: 600;">Specify Your Event / Festival</label>
+        <input type="text" id="interest-custom-input" placeholder="e.g. Pongal Festival, Temple Car Festival..." style="width: 100%; padding: 0.72rem 0.95rem; border-radius: 10px; background: #020617; color: #fff; border: 1px solid rgba(56, 189, 248, 0.4); font-size: 0.88rem; box-sizing: border-box;">
+      </div>
+
+      <div style="display: flex; gap: 0.75rem; margin-top: 1rem;">
+        <button type="button" id="btn-skip-interest" style="flex: 1; padding: 0.75rem 1rem; border-radius: 10px; background: rgba(255,255,255,0.06); color: #cbd5e1; border: 1px solid rgba(148,163,184,0.25); font-weight: 600; cursor: pointer;">
+          Skip for Now
+        </button>
+        <button type="button" id="btn-save-interest" style="flex: 1.3; padding: 0.75rem 1rem; border-radius: 10px; background: linear-gradient(135deg, #0ea5e9, #2563eb); color: #fff; border: none; font-weight: 700; cursor: pointer;">
+          Save &amp; Continue →
+        </button>
+      </div>
+    </div>
+  </div>
 </body>
 
 </html>

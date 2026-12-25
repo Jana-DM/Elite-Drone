@@ -3,18 +3,32 @@ const db = require('../config/db');
 // 1. Get Approved Reviews (Public / Customer Facing)
 exports.getApprovedReviews = async (req, res) => {
   try {
-    const result = await db.query(`
-      SELECT id, customer_name, rating, comment, service_name, created_at
-      FROM reviews
-      WHERE status = 'Approved'
-      ORDER BY created_at DESC
-      LIMIT 12;
-    `);
+    const [result, statsRes] = await Promise.all([
+      db.query(`
+        SELECT id, customer_name, rating, comment, service_name, created_at
+        FROM reviews
+        WHERE status = 'Approved'
+        ORDER BY created_at DESC
+        LIMIT 12;
+      `),
+      db.query(`
+        SELECT
+          service_name,
+          COUNT(*)::int AS total_reviews,
+          COUNT(*) FILTER (WHERE rating = 5)::int AS five_star_count,
+          ROUND(AVG(rating)::numeric, 1) AS avg_rating
+        FROM reviews
+        WHERE status = 'Approved'
+        GROUP BY service_name
+        ORDER BY five_star_count DESC, avg_rating DESC, total_reviews DESC;
+      `)
+    ]);
 
     res.json({
       success: true,
       count: result.rows.length,
-      reviews: result.rows
+      reviews: result.rows,
+      service_stats: statsRes.rows
     });
   } catch (err) {
     console.error('Error fetching approved reviews:', err);

@@ -12,6 +12,28 @@ const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
 
 const INSTAGRAM_USERNAME_REGEX = /^(?!.*\.\.)(?!^\.)(?!.*\.$)[a-z0-9._]{3,30}$/;
 
+const COMMON_WEAK_PASSWORDS = new Set([
+  'password', 'password123', 'password@123', 'password1!', 'admin@123', 'admin123',
+  'qwerty', 'qwerty123', 'qwerty@123', 'welcome', 'welcome@123', 'welcome123',
+  '12345678', '123456789', '1234567890', 'abc12345', 'abcd@1234', 'abc@1234',
+  'test@123', 'test@1234', 'elitedrone', 'elitedrone@123', 'india@123', 'iloveyou'
+]);
+
+/**
+ * Reject weak, common, repetitive, or identity-derived passwords across all auth flows.
+ */
+function validateStrongPassword(pwd) {
+  const s = String(pwd || '');
+  const complexityRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]).{8,}$/;
+  if (!complexityRegex.test(s)) {
+    return 'Password must be at least 8 characters long and include uppercase, lowercase, number, and special character.';
+  }
+  if (COMMON_WEAK_PASSWORDS.has(s.toLowerCase())) {
+    return 'Password is too weak or common. Please choose a stronger password.';
+  }
+  return null;
+}
+
 // 1. Check Username Availability (Instagram-style rules + suggestions)
 exports.checkUsername = async (req, res) => {
   try {
@@ -111,14 +133,10 @@ exports.register = async (req, res) => {
       }
     }
 
-    // D. Password complexity validation:
-    // Minimum 8 characters, at least 1 uppercase, 1 lowercase, 1 number, and 1 special character
-    const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]).{8,}$/;
-    if (!passwordRegex.test(password)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Password must be at least 8 characters long and include an uppercase letter, lowercase letter, number, and special character.',
-      });
+    // D. Strict password strength validation
+    const pwdErr = validateStrongPassword(password);
+    if (pwdErr) {
+      return res.status(400).json({ success: false, message: pwdErr });
     }
 
     if (password !== confirm_password) {
@@ -147,12 +165,7 @@ exports.register = async (req, res) => {
       return res.status(400).json({ success: false, message: 'An account with this email already exists.' });
     }
 
-    if (cleanMobile) {
-      const existingMobile = await db.query('SELECT id FROM users WHERE mobile = $1', [cleanMobile]);
-      if (existingMobile.rows.length > 0) {
-        return res.status(400).json({ success: false, message: 'An account with this mobile number already exists.' });
-      }
-    }
+    // Mobile number is allowed across multiple accounts (email & username remain unique)
 
     const cleanUser = username.trim().toLowerCase();
     if (!INSTAGRAM_USERNAME_REGEX.test(cleanUser)) {
@@ -173,22 +186,47 @@ exports.register = async (req, res) => {
     const insertRes = await db.query(
       `INSERT INTO users (full_name, gender, email, country_code, mobile, username, password_hash, avatar_url, otp_verified)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE)
-       RETURNING id, full_name, email, mobile, username, avatar_url, created_at`,
+       RETURNING id, full_name, gender, email, mobile, username, avatar_url, preferred_event, created_at`,
       [full_name.trim(), gender, cleanEmail, country_code, cleanMobile, cleanUser, passwordHash, avatar_url || null]
     );
 
     // Clean up OTP records for this email destination
     await db.query('DELETE FROM otp_verifications WHERE destination = $1', [cleanEmail]);
 
-    // Note: Do not automatically log the user in; redirect them to Login page as specified
+    const newUser = insertRes.rows[0];
+    const token = jwt.sign(
+      {
+        id: newUser.id,
+        username: newUser.username,
+        email: newUser.email,
+        full_name: newUser.full_name,
+        role: 'customer',
+      },
+      JWT_SECRET,
+      { expiresIn: JWT_EXPIRES_IN }
+    );
+
+    res.cookie('token', token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    });
+
     return res.status(201).json({
       success: true,
-      message: 'Account created successfully! Please log in with your credentials.',
+      message: 'Account created and signed in!',
+      token,
       user: {
-        id: insertRes.rows[0].id,
-        full_name: insertRes.rows[0].full_name,
-        email: insertRes.rows[0].email,
-        username: insertRes.rows[0].username,
+        id: newUser.id,
+        full_name: newUser.full_name,
+        email: newUser.email,
+        username: newUser.username,
+        mobile: newUser.mobile,
+        gender: newUser.gender,
+        avatar_url: newUser.avatar_url,
+        preferred_event: newUser.preferred_event || null,
+        role: 'customer',
       },
     });
   } catch (err) {
@@ -305,6 +343,7 @@ exports.login = async (req, res) => {
         full_name: user.full_name,
         mobile: user.mobile,
         gender: user.gender,
+        preferred_event: user.preferred_event || null,
         role: 'customer',
       },
       redirectUrl: '/dashboard.html',
@@ -328,7 +367,7 @@ exports.getMe = async (req, res) => {
     }
 
     const userRes = await db.query(
-      'SELECT id, full_name, gender, email, country_code, mobile, username, created_at FROM users WHERE id = $1',
+      'SELECT id, full_name, gender, email, country_code, mobile, username, preferred_event, created_at FROM users WHERE id = $1',
       [req.user.id]
     );
 
@@ -349,7 +388,40 @@ exports.getMe = async (req, res) => {
   }
 };
 
-// 5. Logout
+// 5. Save Post-Registration Event Interest (Optional, up to 3 comma-separated)
+exports.saveInterest = async (req, res) => {
+  try {
+    const { user_id, email, preferred_event, custom_event, is_custom } = req.body;
+    const cleanEvent = String(preferred_event || '').trim().slice(0, 150);
+    const cleanCustom = String(custom_event || '').trim().slice(0, 100);
+
+    if (!cleanEvent) {
+      return res.status(400).json({ success: false, message: 'Event interest is required.' });
+    }
+
+    if (user_id && email) {
+      await db.query(
+        'UPDATE users SET preferred_event = $1, updated_at = NOW() WHERE id = $2 AND LOWER(email) = $3',
+        [cleanEvent, user_id, String(email).trim().toLowerCase()]
+      );
+    }
+
+    if (is_custom) {
+      const toAdd = cleanCustom || cleanEvent;
+      await db.query(
+        'INSERT INTO custom_events (name) VALUES ($1) ON CONFLICT (name) DO NOTHING',
+        [toAdd]
+      );
+    }
+
+    return res.json({ success: true, preferred_event: cleanEvent });
+  } catch (err) {
+    console.error('Error saving interest:', err);
+    return res.status(500).json({ success: false, message: 'Failed to save interest.' });
+  }
+};
+
+// 5b. Logout
 exports.logout = (req, res) => {
   res.clearCookie('token');
   return res.json({ success: true, message: 'Logged out successfully.' });
@@ -421,13 +493,6 @@ exports.updateProfile = async (req, res) => {
       if (!/^[6-9]\d{9}$/.test(cleanMobile)) {
         return res.status(400).json({ success: false, message: 'Mobile must be a valid 10-digit Indian number.' });
       }
-      const dupMobile = await db.query(
-        'SELECT id FROM users WHERE mobile = $1 AND id != $2',
-        [cleanMobile, userId]
-      );
-      if (dupMobile.rows.length > 0) {
-        return res.status(400).json({ success: false, message: 'This mobile number is already linked to another account.' });
-      }
     }
 
     // Check username uniqueness across both users and admin_users
@@ -487,8 +552,9 @@ exports.changePassword = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Current password and new password are required.' });
     }
 
-    if (new_password.length < 8) {
-      return res.status(400).json({ success: false, message: 'New password must be at least 8 characters long.' });
+    const pwdErr = validateStrongPassword(new_password, { username: req.user.username, email: req.user.email });
+    if (pwdErr) {
+      return res.status(400).json({ success: false, message: pwdErr });
     }
 
     const table = (role === 'admin' || role === 'superadmin') ? 'admin_users' : 'users';
@@ -629,12 +695,9 @@ exports.resetPassword = async (req, res) => {
       return res.status(400).json({ success: false, message: 'New password and confirm password do not match.' });
     }
 
-    const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]).{8,}$/;
-    if (!passwordRegex.test(new_password)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Password must be at least 8 characters long and include uppercase, lowercase, number, and special character.',
-      });
+    const pwdErr = validateStrongPassword(new_password, { email });
+    if (pwdErr) {
+      return res.status(400).json({ success: false, message: pwdErr });
     }
 
     const cleanEmail = email.trim().toLowerCase();

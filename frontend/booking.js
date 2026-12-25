@@ -294,6 +294,59 @@ if (ageInput) {
 ============================================================ */
 
 if (eventInput) {
+    // Load custom events from backend & pre-select user's preferred event or ?event= param
+    (async function initCustomEventsAndPreference() {
+        try {
+            const res = await fetch('/api/events/custom');
+            const data = await res.json();
+            if (data.success && Array.isArray(data.events)) {
+                const otherOpt = eventInput.querySelector('option[value="Other"]');
+                data.events.forEach(evName => {
+                    const exists = Array.from(eventInput.options).some(
+                        o => o.value.toLowerCase() === evName.toLowerCase()
+                    );
+                    if (!exists) {
+                        const opt = document.createElement('option');
+                        opt.value = evName;
+                        opt.textContent = evName;
+                        if (otherOpt) eventInput.insertBefore(opt, otherOpt);
+                        else eventInput.appendChild(opt);
+                    }
+                });
+            }
+        } catch (e) {}
+
+        if (!eventInput.value) {
+            const params = new URLSearchParams(window.location.search);
+            const urlEvent = params.get('event') || params.get('service');
+            let pref = urlEvent || '';
+            if (!pref) {
+                try {
+                    const storedUser = JSON.parse(localStorage.getItem('elite_drone_user') || localStorage.getItem('user') || 'null');
+                    if (storedUser && storedUser.preferred_event) {
+                        pref = String(storedUser.preferred_event).split(',')[0].trim();
+                    }
+                } catch (e) {}
+            }
+            if (pref) {
+                const matched = Array.from(eventInput.options).find(
+                    o => o.value.toLowerCase() === pref.toLowerCase()
+                );
+                if (matched) {
+                    eventInput.value = matched.value;
+                } else {
+                    const opt = document.createElement('option');
+                    opt.value = pref;
+                    opt.textContent = pref;
+                    const otherOpt = eventInput.querySelector('option[value="Other"]');
+                    if (otherOpt) eventInput.insertBefore(opt, otherOpt);
+                    else eventInput.appendChild(opt);
+                    eventInput.value = pref;
+                }
+            }
+        }
+    })();
+
     eventInput.addEventListener("change", function () {
         if (!eventInput.value) {
             showError(errors.event, "Please select an event or function");
@@ -806,6 +859,9 @@ paymentRadios.forEach(function (radio) {
         clearError(paymentNetworkError);
 
         if (radio.value === "online") {
+            if (!isUserLoggedIn() && typeof window.showToast === "function") {
+                window.showToast("🔒 Online Payment requires an account! Please register or sign in first.", "error");
+            }
             if (onlinePaymentSection) onlinePaymentSection.classList.remove("hidden");
             if (offlinePaymentSection) offlinePaymentSection.classList.add("hidden");
             if (paymentAmount && amountBox) paymentAmount.textContent = amountBox.textContent;
@@ -1184,6 +1240,28 @@ function validateBookingForm() {
    BOOKING SUBMIT
 ============================================================ */
 
+function requireAuthOrRedirectToRegister(message) {
+    if (isUserLoggedIn()) return true;
+    saveBookingData();
+    try {
+        const prefill = {
+            full_name: nameInput ? nameInput.value.trim() : "",
+            gender: genderInput ? genderInput.value : "",
+            email: emailInput ? emailInput.value.trim() : "",
+            mobile: bookingMobileInput ? bookingMobileInput.value.trim() : ""
+        };
+        localStorage.setItem("pendingBookingRegisterPrefill", JSON.stringify(prefill));
+    } catch (e) {}
+
+    if (typeof window.showToast === "function") {
+        window.showToast(message || "🔒 Please register or sign in first to complete your booking.", "error");
+    }
+    setTimeout(() => {
+        window.location.href = "register.html?redirect=booking.html&msg=booking_auth_required";
+    }, 900);
+    return false;
+}
+
 if (bookingForm) {
     bookingForm.addEventListener("submit", function (event) {
         event.preventDefault();
@@ -1209,6 +1287,13 @@ if (bookingForm) {
         }
 
         const selectedPayment = document.querySelector('input[name="paymentMethod"]:checked');
+        const authMsg = (selectedPayment && selectedPayment.value === "online")
+            ? "🔒 Please register first before Online Payment & Booking! Autofilling your details..."
+            : "🔒 Please register or sign in first to confirm your booking! Autofilling your details...";
+
+        if (!requireAuthOrRedirectToRegister(authMsg)) {
+            return;
+        }
 
         if (selectedPayment && selectedPayment.value === "offline") {
             completeBooking("Offline Payment");
@@ -1285,6 +1370,15 @@ async function completeBooking(paymentStatus) {
 
         // Dispatch background notification + PDF email to backend API
         sendOwnerNotification(bookingData);
+
+        // Save custom "Other" event so it appears for future bookings & interests
+        if (eventInput && eventInput.value === "Other" && selectedEvent) {
+            fetch('/api/auth/interest', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ preferred_event: selectedEvent, is_custom: true })
+            }).catch(() => {});
+        }
 
         // Open Admin WhatsApp with full booking details
         const waUrl = buildAdminWhatsAppUrl(bookingData);

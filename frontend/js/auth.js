@@ -31,6 +31,24 @@ const Auth = {
     return !!this.getUser();
   },
 
+  validateStrongPassword(pwd) {
+    const s = String(pwd || '');
+    const regex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]).{8,}$/;
+    if (!regex.test(s)) {
+      return 'Password must be at least 8 characters and include uppercase, lowercase, number, and special character.';
+    }
+    const commonWeak = new Set([
+      'password', 'password123', 'password@123', 'password1!', 'admin@123', 'admin123',
+      'qwerty', 'qwerty123', 'qwerty@123', 'welcome', 'welcome@123', 'welcome123',
+      '12345678', '123456789', '1234567890', 'abc12345', 'abcd@1234', 'abc@1234',
+      'test@123', 'test@1234', 'elitedrone', 'elitedrone@123', 'india@123', 'iloveyou'
+    ]);
+    if (commonWeak.has(s.toLowerCase())) {
+      return 'Weak or common password is not allowed. Please choose a stronger password.';
+    }
+    return null;
+  },
+
   async logout() {
     try {
       const currentUser = this.getUser();
@@ -48,7 +66,7 @@ const Auth = {
       // Ignore network errors on logout
     }
     localStorage.removeItem('elite_drone_user');
-    window.location.href = '/login.html?logged_out=true';
+    window.location.href = '/index.html';
   },
 
   updateNavbar() {

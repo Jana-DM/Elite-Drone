@@ -20,6 +20,12 @@ db.query(`
   ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url VARCHAR(500) DEFAULT NULL;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS otp_verified BOOLEAN NOT NULL DEFAULT TRUE;
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS preferred_event VARCHAR(150) DEFAULT NULL;
+  CREATE TABLE IF NOT EXISTS custom_events (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(150) UNIQUE NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+  );
 `).catch(err => console.warn('Database column sync note:', err.message));
 
 const app = express();
@@ -49,6 +55,16 @@ app.use('/api', globalLimiter);
 app.use(express.static(path.join(__dirname, '../frontend')));
 
 // Health Check API
+app.get('/api/events/custom', async (req, res) => {
+  try {
+    const result = await db.query('SELECT name FROM custom_events ORDER BY name ASC');
+    res.json({ success: true, events: result.rows.map(r => r.name) });
+  } catch (err) {
+    console.error('Error fetching custom events:', err);
+    res.status(500).json({ success: false, events: [] });
+  }
+});
+
 app.get('/api/health', async (req, res) => {
   try {
     const dbRes = await db.query('SELECT NOW() as now, current_database() as db');
