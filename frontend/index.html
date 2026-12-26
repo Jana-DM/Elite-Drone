@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#070a12">
+  <link rel="manifest" href="manifest.json">
   <title>Elite Drone Service | Premium Aerial Photography & Videography</title>
   <meta name="description" content="Elite Drone Service offers cinema-grade 4K aerial photography & videography for weddings, corporate events, real estate, and commercial cinema. DGCA certified pilots.">
   
@@ -33,14 +35,16 @@
         </a>
 
         <!-- Desktop Navigation Links -->
-        <ul class="nav-links">
-          <li><a href="#home" class="nav-link active">Home</a></li>
-          <li><a href="#services" class="nav-link">Services</a></li>
-          <li><a href="#portfolio" class="nav-link">Portfolio</a></li>
-          <li><a href="#how-it-works" class="nav-link">How It Works</a></li>
-          <li><a href="#about" class="nav-link">About</a></li>
-          <li><a href="#contact" class="nav-link">Contact</a></li>
-        </ul>
+        <nav class="main-nav" aria-label="Main navigation">
+          <ul class="nav-links">
+            <li><a href="#home" class="nav-link active" aria-current="true">Home</a></li>
+            <li><a href="#services" class="nav-link">Services</a></li>
+            <li><a href="#portfolio" class="nav-link">Portfolio</a></li>
+            <li><a href="#how-it-works" class="nav-link">How It Works</a></li>
+            <li><a href="#about" class="nav-link">About</a></li>
+            <li><a href="#contact" class="nav-link">Contact</a></li>
+          </ul>
+        </nav>
 
         <!-- User Actions / Auth Buttons -->
         <div class="nav-actions" id="nav-actions">
@@ -51,7 +55,7 @@
         </div>
 
         <!-- Mobile Menu Toggle Button -->
-        <button class="nav-toggle" id="nav-toggle" aria-label="Toggle navigation">
+        <button class="nav-toggle" id="nav-toggle" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="nav-actions">
           ☰
         </button>
       </nav>
@@ -90,7 +94,7 @@
          ========================================================================= -->
     <section class="section" id="services" style="background: rgba(12, 18, 32, 0.4);">
       <div class="container">
-        <div class="section-header">
+        <div class="section-header reveal">
           <div class="section-tag">WHAT WE DO</div>
           <h2 class="section-title">ELITE DRONE SERVICES</h2>
           <p class="section-desc">
@@ -173,7 +177,7 @@
          ========================================================================= -->
     <section class="section" id="portfolio">
       <div class="container">
-        <div class="section-header">
+        <div class="section-header reveal">
           <div class="section-tag">OUR WORK</div>
           <h2 class="section-title">A GLIMPSE FROM ABOVE</h2>
           <p class="section-desc">
@@ -237,7 +241,7 @@
          ========================================================================= -->
     <section class="section" id="how-it-works" style="background: rgba(12, 18, 32, 0.4);">
       <div class="container">
-        <div class="section-header">
+        <div class="section-header reveal">
           <div class="section-tag">SIMPLE PROCESS</div>
           <h2 class="section-title">HOW IT WORKS</h2>
           <p class="section-desc">

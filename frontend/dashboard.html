@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Customer Dashboard | Elite Drone Service</title>
   <meta name="description" content="Manage your drone shoot bookings, view flight clearance status, and review photography mission deliverables.">
   
@@ -263,6 +263,17 @@
       line-height: 1.6;
     }
 
+    html, body {
+      overflow-x: hidden;
+      max-width: 100%;
+    }
+
+    .table-responsive {
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      max-width: 100%;
+    }
+
     @media (max-width: 1024px) {
       .customer-layout {
         grid-template-columns: 1fr;
@@ -272,9 +283,71 @@
         position: relative;
         border-right: none;
         border-bottom: 1px solid var(--border-subtle);
+        padding: 1.25rem;
+      }
+      .customer-nav-list {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+        gap: 0.45rem;
+      }
+      .customer-nav-item {
+        min-height: 44px;
       }
       .customer-content-area {
         padding: 1.5rem;
+      }
+      .customer-content-area [style*="grid-template-columns: repeat(3, 1fr)"] {
+        grid-template-columns: repeat(2, 1fr) !important;
+      }
+    }
+
+    @media (max-width: 768px) {
+      .customer-content-area {
+        padding: 1.1rem 0.9rem calc(2rem + env(safe-area-inset-bottom));
+      }
+      .customer-top-bar {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+      .customer-top-bar .btn {
+        min-height: 44px;
+      }
+      .customer-content-area .stat-cards-grid {
+        grid-template-columns: repeat(2, 1fr) !important;
+        gap: 0.85rem !important;
+      }
+      .customer-content-area [style*="grid-template-columns: repeat(3, 1fr)"],
+      .customer-content-area [style*="grid-template-columns: 1fr 1fr"],
+      .modal-box [style*="grid-template-columns: 1fr 1fr"] {
+        grid-template-columns: 1fr !important;
+      }
+      .upcoming-banner {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.85rem;
+      }
+      .filter-pills-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.45rem;
+      }
+      .status-filter-btn, .btn, .form-control {
+        min-height: 44px;
+      }
+      .form-control {
+        font-size: 16px;
+      }
+    }
+
+    @media (max-width: 480px) {
+      .customer-nav-list {
+        grid-template-columns: 1fr 1fr;
+      }
+      .customer-content-area .stat-cards-grid {
+        grid-template-columns: 1fr !important;
+      }
+      .bookings-panel {
+        padding: 1.15rem 0.9rem;
       }
     }
   </style>

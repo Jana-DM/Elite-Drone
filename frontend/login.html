@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Account Sign In | Elite Drone Service</title>
   <meta name="description"
     content="Sign in to your Elite Drone Service account to manage flight bookings, review flight plans, and access aerial shoot deliverables.">
@@ -781,10 +781,60 @@
       color: #0f172a;
       width: 100%;
       max-width: 440px;
+      max-height: 90dvh;
+      overflow-y: auto;
       border-radius: 16px;
       padding: 1.75rem;
       box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.35);
       position: relative;
+    }
+
+    @media (max-width: 767px) {
+      .auth-wrapper {
+        padding: max(1.25rem, env(safe-area-inset-top)) 0.9rem max(2rem, env(safe-area-inset-bottom));
+      }
+
+      .reg-form-control,
+      .btn-reg-main,
+      .btn-google-official,
+      .btn-admin-quick {
+        min-height: 44px;
+      }
+
+      .reg-form-control {
+        font-size: 16px;
+      }
+    }
+
+    @media (max-width: 480px) {
+      .auth-card {
+        padding: 1.75rem 1.15rem;
+        border-radius: 20px;
+      }
+
+      .auth-create-title {
+        font-size: 1.35rem;
+      }
+
+      .login-options-row {
+        flex-wrap: wrap;
+        gap: 0.5rem;
+      }
+
+      .fp-modal-card {
+        padding: 1.25rem 1rem;
+      }
+    }
+
+    @media (max-width: 374px) {
+      .auth-wrapper {
+        padding: 1rem 0.65rem 1.5rem;
+      }
+
+      .auth-card {
+        padding: 1.4rem 0.9rem;
+        border-radius: 16px;
+      }
     }
   </style>
 </head>

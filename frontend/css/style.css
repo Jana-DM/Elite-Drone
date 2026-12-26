@@ -57,8 +57,22 @@ html {
   font-size: 16px;
 }
 
-section[id] {
-  scroll-margin-top: 85px;
+section[id],
+#home, #services, #portfolio, #how-it-works, #about, #contact {
+  scroll-margin-top: 120px;
+}
+
+@media (min-width: 961px) {
+  section[id],
+  #home, #services, #portfolio, #how-it-works, #about, #contact {
+    scroll-margin-top: 95px;
+  }
+}
+
+html {
+  scroll-behavior: smooth;
+  height: auto;
+  overflow-y: auto;
 }
 
 body {
@@ -67,6 +81,8 @@ body {
   font-family: var(--font-sans);
   line-height: 1.6;
   overflow-x: hidden;
+  overflow-y: visible;
+  min-height: 100dvh;
   position: relative;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -79,7 +95,7 @@ body::before {
   top: 0;
   left: 0;
   width: 100vw;
-  height: 100vh;
+  height: 100dvh;
   background: 
     radial-gradient(circle at 15% 15%, rgba(14, 165, 233, 0.12) 0%, transparent 45%),
     radial-gradient(circle at 85% 75%, rgba(245, 158, 11, 0.07) 0%, transparent 50%),
@@ -637,17 +653,17 @@ button, input, select, textarea {
    ========================================================================== */
 .hero {
   position: relative;
-  min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding-top: 7rem;
+  padding-top: 7.5rem;
   padding-bottom: 5rem;
   background: 
     radial-gradient(ellipse at 50% 50%, rgba(14, 165, 233, 0.16) 0%, transparent 68%),
     linear-gradient(180deg, rgba(7, 10, 18, 0.55) 0%, rgba(7, 10, 18, 0.65) 50%, rgba(7, 10, 18, 0.95) 92%, var(--bg-primary) 100%),
     url('../images/dji-air-3s-hero.jpg') center/cover no-repeat;
-  overflow: hidden;
+  overflow-x: clip;
 }
 
 .hero-overlay {
@@ -2168,6 +2184,39 @@ button, input, select, textarea {
 }
 
 /* ==========================================================================
+   SCROLL-REVEAL ANIMATIONS (Safe JS-Enabled Progressive Enhancement)
+   ========================================================================== */
+.js-enabled .reveal {
+  opacity: 0;
+  transform: translateY(40px);
+  transition: opacity 0.7s ease-out, transform 0.7s ease-out;
+  will-change: opacity, transform;
+}
+
+.js-enabled .reveal.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.js-enabled .reveal-side {
+  opacity: 0;
+  transform: translateY(40px);
+  transition: opacity 0.7s ease-out, transform 0.7s ease-out;
+  will-change: opacity, transform;
+}
+
+@media (min-width: 769px) {
+  .js-enabled .reveal-side {
+    transform: translateX(40px);
+  }
+}
+
+.js-enabled .reveal-side.is-visible {
+  opacity: 1;
+  transform: translate(0, 0);
+}
+
+/* ==========================================================================
    ACCESSIBILITY: PREFERS REDUCED MOTION
    ========================================================================== */
 @media (prefers-reduced-motion: reduce) {
@@ -2176,6 +2225,13 @@ button, input, select, textarea {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  .js-enabled .reveal,
+  .js-enabled .reveal-side {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
   }
 }
 
@@ -2347,37 +2403,164 @@ button, input, select, textarea {
   }
 }
 
-@media (max-width: 768px) {
-  .nav-links, .nav-actions {
-    display: none;
+@media (max-width: 960px) {
+  .navbar {
+    flex-wrap: wrap;
+    row-gap: 0.35rem;
+    padding-top: 0.45rem;
+    padding-bottom: 0.45rem;
+  }
+
+  .brand-logo {
+    order: 1;
   }
 
   .nav-toggle {
-    display: block;
+    order: 2;
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 1.35rem;
+    border-radius: 10px;
   }
 
-  .nav-links.mobile-open {
+  /* Second-row always-visible main navigation */
+  .main-nav {
+    order: 3;
+    width: 100%;
+    border-top: 1px solid rgba(148, 163, 184, 0.14);
+  }
+
+  .nav-links {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    gap: 0.35rem;
+    padding: 0.25rem 0.5rem 0.15rem;
+  }
+
+  .nav-links .nav-link {
+    white-space: nowrap;
+    padding: 0.45rem 0.75rem;
+    font-size: clamp(0.78rem, 2.2vw, 0.9rem);
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    border-radius: 8px;
+  }
+
+  /* Hamburger Menu Slide-Down Panel for Login, Register, Book a Shoot, Dashboard */
+  .nav-actions {
     display: flex;
     flex-direction: column;
+    align-items: stretch;
     position: fixed;
-    top: 70px;
+    top: calc(106px + env(safe-area-inset-top));
     left: 0;
+    right: 0;
     width: 100%;
+    max-height: calc(100dvh - 106px - env(safe-area-inset-top));
+    overflow-y: auto;
     background: rgba(7, 10, 18, 0.98);
     backdrop-filter: blur(20px);
-    padding: 2.5rem;
+    padding: 1.25rem 1.25rem calc(1.5rem + env(safe-area-inset-bottom));
     border-bottom: 1px solid var(--border-subtle);
-    gap: 1.5rem;
     box-shadow: 0 20px 40px rgba(0, 0, 0, 0.8);
+    gap: 0.75rem;
     z-index: 999;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-10px);
+    pointer-events: none;
+    transition: opacity 0.22s ease, transform 0.22s ease, visibility 0.22s ease;
   }
 
   .nav-actions.mobile-open {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+    pointer-events: auto;
+  }
+
+  .nav-actions.mobile-open .nav-user-menu {
     display: flex;
     flex-direction: column;
+    align-items: stretch;
     width: 100%;
-    margin-top: 1rem;
+    gap: 0.65rem;
   }
+
+  .nav-actions .btn,
+  .nav-actions .nav-user-pill {
+    width: 100%;
+    min-height: 46px;
+    justify-content: center;
+    margin-left: 0 !important;
+  }
+}
+
+@media (max-width: 767px) {
+  .brand-logo-img {
+    width: 34px;
+    height: 34px;
+  }
+
+  .brand-logo span {
+    font-size: 1rem;
+  }
+
+  /* Scrollable phone nav strip with end padding, snap, hidden scrollbar & edge fades */
+  .nav-links {
+    justify-content: flex-start;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    padding: 0.2rem 1rem 0.15rem;
+    gap: 0.25rem;
+  }
+
+  .nav-links::-webkit-scrollbar {
+    display: none;
+  }
+
+  .nav-links li {
+    flex: 0 0 auto;
+    scroll-snap-align: center;
+  }
+
+  .nav-links.can-scroll-right {
+    -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
+  }
+
+  .nav-links.can-scroll-left {
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 28px, #000 100%);
+    mask-image: linear-gradient(to right, transparent 0%, #000 28px, #000 100%);
+  }
+
+  .nav-links.can-scroll-left.can-scroll-right {
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 28px, #000 calc(100% - 28px), transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0%, #000 28px, #000 calc(100% - 28px), transparent 100%);
+  }
+}
+
+/* Section scroll-margin-top so sticky header never hides titles */
+#home, #services, #portfolio, #how-it-works, #about, #contact {
+  scroll-margin-top: 120px;
+}
+
+.hero-title {
+  font-size: clamp(1.85rem, 6vw, 4rem);
+}
+
+@media (max-width: 768px) {
 
   .hero-title {
     font-size: 2.3rem;
@@ -2452,7 +2635,18 @@ button, input, select, textarea {
 
 @media (max-width: 480px) {
   .hero-title {
-    font-size: 1.95rem;
+    font-size: 1.9rem;
+  }
+
+  .hero-cta-group {
+    flex-direction: column;
+    width: 100%;
+  }
+
+  .hero-cta-group .btn {
+    width: 100%;
+    min-height: 46px;
+    justify-content: center;
   }
 
   .trust-bar {
@@ -2468,6 +2662,35 @@ button, input, select, textarea {
   .stat-item:last-child {
     border-bottom: none;
   }
+}
+
+@media (max-width: 374px) {
+  .container {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+
+  .hero-title {
+    font-size: 1.65rem;
+  }
+
+  .brand-logo span {
+    font-size: 0.95rem;
+  }
+}
+
+/* Global Overflow & Safe-Area Safeguards */
+html, body {
+  overflow-x: hidden;
+  max-width: 100%;
+}
+
+.navbar {
+  padding-top: env(safe-area-inset-top);
+}
+
+.btn {
+  min-height: 44px;
 }
 
 /* Hide browser native password reveal eye (Microsoft Edge, IE, Chrome) */

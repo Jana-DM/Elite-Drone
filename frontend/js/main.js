@@ -1,4 +1,5 @@
 // Elite Drone Service - Main Client Logic
+document.documentElement.classList.add('js-enabled');
 
 // Toast Notification Utility
 function showToast(message, type = 'info') {
@@ -161,28 +162,77 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // 2. Mobile Navigation Toggle
+  // 2. Mobile Navigation Toggle (Slide-down Action Drawer for Login/Register/Book/Dashboard)
   const navToggle = document.getElementById('nav-toggle');
-  const navLinks = document.querySelector('.nav-links');
   const navActions = document.querySelector('.nav-actions');
+  const navLinks = document.querySelector('.nav-links');
 
-  if (navToggle) {
-    navToggle.addEventListener('click', () => {
-      navLinks?.classList.toggle('mobile-open');
-      navActions?.classList.toggle('mobile-open');
+  function closeMobileMenu() {
+    if (!navActions) return;
+    navActions.classList.remove('mobile-open');
+    if (navToggle) {
+      navToggle.setAttribute('aria-expanded', 'false');
+      navToggle.textContent = '☰';
+    }
+  }
+
+  if (navToggle && navActions) {
+    navToggle.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = !navActions.classList.contains('mobile-open');
+      navActions.classList.toggle('mobile-open', willOpen);
+      navToggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      navToggle.textContent = willOpen ? '✕' : '☰';
     });
 
-    // Close mobile nav when clicking any link
-    document.querySelectorAll('.nav-link').forEach(link => {
+    // Close menu when clicking any action link/button inside it
+    navActions.addEventListener('click', (e) => {
+      if (e.target.closest('a, button')) {
+        closeMobileMenu();
+      }
+    });
+
+    // Close on outside tap
+    document.addEventListener('click', (e) => {
+      if (
+        navActions.classList.contains('mobile-open') &&
+        !navActions.contains(e.target) &&
+        !navToggle.contains(e.target)
+      ) {
+        closeMobileMenu();
+      }
+    });
+
+    // Close on Escape key
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && navActions.classList.contains('mobile-open')) {
+        closeMobileMenu();
+        navToggle.focus();
+      }
+    });
+
+    // Reset on resize to desktop
+    window.addEventListener('resize', () => {
+      if (window.innerWidth > 960 && navActions.classList.contains('mobile-open')) {
+        closeMobileMenu();
+      }
+    });
+  }
+
+  // Smooth scroll offset for second-row nav links
+  if (navLinks) {
+    navLinks.querySelectorAll('a[href^="#"]').forEach(link => {
       link.addEventListener('click', () => {
-        navLinks?.classList.remove('mobile-open');
-        navActions?.classList.remove('mobile-open');
+        closeMobileMenu();
       });
     });
   }
 
   // 3. Scrollspy: dynamically update active navbar link as user scrolls
   initScrollspy();
+
+  // 3b. Scroll-reveal animations (IntersectionObserver)
+  initScrollReveal();
 
   // 4. Load Dynamic Services if container exists
   const servicesContainer = document.getElementById('services-container');
@@ -300,12 +350,14 @@ function escapeHtml(text) {
 }
 
 // ==========================================================================
-// SCROLLSPY
+// SCROLLSPY & HORIZONTAL NAV STRIP AUTO-CENTERING
 // ==========================================================================
 function initScrollspy() {
+  const navStrip = document.querySelector('.nav-links');
   const navAnchorLinks = Array.from(document.querySelectorAll('.nav-links a[href^="#"]'));
-  if (navAnchorLinks.length === 0) return;
+  if (!navStrip || navAnchorLinks.length === 0) return;
 
+  const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const sections = navAnchorLinks
     .map(link => {
       const id = link.getAttribute('href').replace('#', '');
@@ -316,14 +368,48 @@ function initScrollspy() {
 
   if (sections.length === 0) return;
 
-  function setActive(activeId) {
+  let currentActiveId = null;
+
+  function updateStripEdgeFades() {
+    if (window.innerWidth >= 768) {
+      navStrip.classList.remove('can-scroll-left', 'can-scroll-right');
+      return;
+    }
+    const maxScroll = navStrip.scrollWidth - navStrip.clientWidth;
+    navStrip.classList.toggle('can-scroll-left', navStrip.scrollLeft > 6);
+    navStrip.classList.toggle('can-scroll-right', maxScroll > 6 && navStrip.scrollLeft < maxScroll - 6);
+  }
+
+  function centerNavItem(link) {
+    if (window.innerWidth >= 768 || !link) return;
+    const stripRect = navStrip.getBoundingClientRect();
+    const linkRect = link.getBoundingClientRect();
+    const targetLeft = navStrip.scrollLeft + (linkRect.left - stripRect.left) - (stripRect.width / 2) + (linkRect.width / 2);
+    navStrip.scrollTo({
+      left: Math.max(0, targetLeft),
+      behavior: prefersReduced ? 'auto' : 'smooth'
+    });
+  }
+
+  function setActive(activeId, shouldCenter = true) {
+    if (!activeId || currentActiveId === activeId) return;
+    currentActiveId = activeId;
+
+    let activeLink = null;
     sections.forEach(({ id, link }) => {
       if (id === activeId) {
         link.classList.add('active');
+        link.setAttribute('aria-current', 'true');
+        activeLink = link;
       } else {
         link.classList.remove('active');
+        link.removeAttribute('aria-current');
       }
     });
+
+    if (shouldCenter && activeLink) {
+      centerNavItem(activeLink);
+    }
   }
 
   function updateActiveSection() {
@@ -331,35 +417,53 @@ function initScrollspy() {
     const windowHeight = window.innerHeight;
     const docHeight = document.documentElement.scrollHeight;
 
-    // 1. If at or near the very bottom of the page -> activate the last section (Contact)
     if (scrollY + windowHeight >= docHeight - 80) {
       setActive(sections[sections.length - 1].id);
       return;
     }
 
-    // 2. Threshold offset below the fixed navbar
-    const threshold = 140;
+    const threshold = window.innerWidth <= 960 ? 150 : 130;
     let currentId = sections[0].id;
-
     for (let i = 0; i < sections.length; i++) {
       const rect = sections[i].el.getBoundingClientRect();
       if (rect.top <= threshold) {
         currentId = sections[i].id;
       }
     }
-
     setActive(currentId);
+  }
+
+  // IntersectionObserver for sections + scroll fallback for tall sections
+  if ('IntersectionObserver' in window) {
+    const secObserver = new IntersectionObserver((entries) => {
+      const visible = entries
+        .filter(e => e.isIntersecting)
+        .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+      if (visible.length > 0) {
+        setActive(visible[0].target.id);
+      }
+    }, {
+      rootMargin: '-25% 0px -55% 0px',
+      threshold: [0, 0.15, 0.4]
+    });
+    sections.forEach(({ el }) => secObserver.observe(el));
   }
 
   // Smooth click handler on anchor links
   navAnchorLinks.forEach(link => {
     link.addEventListener('click', () => {
       const targetId = link.getAttribute('href').replace('#', '');
-      setActive(targetId);
+      setActive(targetId, true);
     });
   });
 
-  // Passive, requestAnimationFrame throttled scroll listener
+  navStrip.addEventListener('scroll', updateStripEdgeFades, { passive: true });
+  window.addEventListener('resize', () => {
+    updateStripEdgeFades();
+    const activeLink = navStrip.querySelector('.nav-link.active');
+    if (activeLink) centerNavItem(activeLink);
+  });
+
   let ticking = false;
   window.addEventListener('scroll', () => {
     if (!ticking) {
@@ -370,6 +474,8 @@ function initScrollspy() {
       ticking = true;
     }
   }, { passive: true });
+
+  updateStripEdgeFades();
 
   // Handle URL hash on initial load
   if (window.location.hash) {
@@ -432,6 +538,49 @@ function initLiveJourneyStats() {
   } else {
     runAnimation();
   }
+}
+
+function initScrollReveal() {
+  document.querySelectorAll('.section-header, .service-card, .portfolio-card, .feature-card, .process-step, .testimonial-card, .contact-section-grid > *').forEach(el => {
+    if (!el.classList.contains('reveal') && !el.classList.contains('reveal-side')) {
+      el.classList.add('reveal');
+    }
+  });
+  document.querySelectorAll('.about-grid > *:last-child').forEach(el => {
+    el.classList.remove('reveal');
+    el.classList.add('reveal-side');
+  });
+
+  const targets = document.querySelectorAll('.reveal, .reveal-side');
+  if (!targets.length) return;
+
+  const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (prefersReduced || !('IntersectionObserver' in window)) {
+    targets.forEach(el => el.classList.add('is-visible'));
+    return;
+  }
+
+  // Apply light stagger within sibling groups
+  document.querySelectorAll('.services-grid, .portfolio-grid, .features-grid, .process-grid, .testimonials-grid, .journey-stats-grid').forEach(group => {
+    const items = group.querySelectorAll('.reveal, .reveal-side');
+    items.forEach((item, idx) => {
+      item.style.transitionDelay = `${(idx % 6) * 100}ms`;
+    });
+  });
+
+  const observer = new IntersectionObserver((entries, obs) => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        entry.target.classList.add('is-visible');
+        obs.unobserve(entry.target);
+      }
+    });
+  }, {
+    threshold: 0.12,
+    rootMargin: '0px 0px -30px 0px'
+  });
+
+  targets.forEach(el => observer.observe(el));
 }
 
 function animateStatNumber(id, target, suffix = '') {

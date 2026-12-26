@@ -1,0 +1,21 @@
+{
+  "name": "Elite Drone Service",
+  "short_name": "Elite Drone",
+  "description": "Premium 4K aerial photography & videography platform",
+  "start_url": "/index.html",
+  "display": "standalone",
+  "background_color": "#070a12",
+  "theme_color": "#070a12",
+  "icons": [
+    {
+      "src": "images/logo.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "images/logo.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

@@ -1054,5 +1054,31 @@ textarea {
     .booking-header h1 {
         font-size: 20px;
     }
+
+    .qr-wrapper,
+    #qrImage {
+        max-width: 100%;
+        height: auto;
+    }
+}
+
+html, body {
+    overflow-x: hidden;
+    max-width: 100%;
+}
+
+@media (max-width: 767px) {
+    .booking-page {
+        padding-top: max(16px, env(safe-area-inset-top));
+        padding-bottom: max(24px, env(safe-area-inset-bottom));
+    }
+
+    input, select, textarea, button {
+        min-height: 44px;
+    }
+
+    input, select, textarea {
+        font-size: 16px;
+    }
 }
 

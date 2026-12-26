@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Customer Registration | Elite Drone Service</title>
   <meta name="description"
     content="Register an account with Elite Drone Service to schedule and manage aerial photography and videography shoots.">
@@ -589,10 +589,62 @@
       text-decoration: underline;
     }
 
+    @media (max-width: 767px) {
+      .auth-wrapper {
+        padding: max(1.25rem, env(safe-area-inset-top)) 0.9rem max(2rem, env(safe-area-inset-bottom));
+      }
+
+      .reg-form-control,
+      .btn-reg-main,
+      .btn-send-otp,
+      .btn-verify-otp,
+      .btn-cancel-otp,
+      .gender-pill {
+        min-height: 44px;
+      }
+
+      .reg-form-control {
+        font-size: 16px;
+      }
+
+      .reg-otp-action-row {
+        flex-wrap: wrap;
+        gap: 0.5rem;
+      }
+
+      .reg-otp-action-row button {
+        flex: 1 1 auto;
+      }
+    }
+
     @media (max-width: 480px) {
       .auth-card {
-        padding: 2rem 1.25rem;
+        padding: 1.75rem 1.15rem;
         border-radius: 20px;
+      }
+
+      .auth-create-title {
+        font-size: 1.35rem;
+      }
+
+      .gender-group {
+        flex-wrap: wrap;
+      }
+
+      .gender-pill {
+        flex: 1 1 calc(33.33% - 0.5rem);
+        min-width: 90px;
+      }
+    }
+
+    @media (max-width: 374px) {
+      .auth-wrapper {
+        padding: 1rem 0.65rem 1.5rem;
+      }
+
+      .auth-card {
+        padding: 1.4rem 0.9rem;
+        border-radius: 16px;
       }
     }
   </style>
